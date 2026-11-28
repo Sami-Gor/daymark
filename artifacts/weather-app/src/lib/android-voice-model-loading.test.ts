@@ -84,6 +84,12 @@ describe('android speech model loading and failure handling', () => {
     expect(plugin).toContain('ParakeetModelInstaller.deleteModelFiles');
   });
 
+  it('discards materialised files on install and post-install verification failure', () => {
+    const cleanupCalls = plugin.match(/discardMaterialisedModel\(directory\)/g) ?? [];
+    expect(cleanupCalls.length).toBeGreaterThanOrEqual(2);
+    expect(plugin).toContain('ParakeetModelInstaller.deleteModelFiles');
+  });
+
   it('reports controlled errors instead of throwing', () => {
     expect(plugin).toContain('catch (Throwable');
     // Rejection paths use stable reason codes, not raw exception messages.

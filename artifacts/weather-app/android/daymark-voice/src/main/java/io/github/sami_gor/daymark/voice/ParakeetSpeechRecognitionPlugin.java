@@ -834,11 +834,13 @@ public class ParakeetSpeechRecognitionPlugin extends Plugin {
                         ParakeetModelAssets.MODEL_FILE_SHA256);
                 if (!integrity.isOk()) {
                     Log.w(TAG, "model integrity after install: " + integrity.reason());
+                    discardMaterialisedModel(directory);
                     failPreparation(ParakeetModelAssets.REASON_MODEL_INVALID);
                     return;
                 }
             } catch (Throwable error) {
                 Log.e(TAG, "model materialisation failed", error);
+                discardMaterialisedModel(directory);
                 failPreparation(ParakeetModelAssets.REASON_MODEL_INVALID);
                 return;
             }
@@ -857,6 +859,16 @@ public class ParakeetSpeechRecognitionPlugin extends Plugin {
         } catch (Throwable error) {
             Log.e(TAG, "recognizer initialization failed", error);
             failPreparation(ParakeetModelAssets.REASON_RECOGNIZER_INIT_FAILED);
+        }
+    }
+
+    private void discardMaterialisedModel(File directory) {
+        try {
+            ParakeetModelInstaller.deleteModelFiles(
+                    directory, ParakeetModelAssets.MODEL_FILE_NAMES);
+        } catch (Throwable cleanupFailure) {
+            // Cleanup is best-effort: never suppress the controlled unavailable state.
+            Log.w(TAG, "model cleanup failed", cleanupFailure);
         }
     }
 
