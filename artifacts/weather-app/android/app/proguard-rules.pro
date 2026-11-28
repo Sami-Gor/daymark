@@ -19,3 +19,7 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Capacitor resolves WidgetSync by class and method name. The home-screen
+# provider and configuration activity are kept by the manifest.
+-keep class io.github.sami_gor.daymark.widget.WidgetSyncPlugin { *; }

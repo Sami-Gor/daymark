@@ -6,4 +6,30 @@
     <string name="custom_url_scheme" translatable="false">io.github.sami_gor.daymark</string>
     <string name="webview_required_title">Daymark needs a newer Android System WebView</string>
     <string name="webview_required_message">Update Android System WebView from Google Play, then reopen Daymark.</string>
+    <string name="widget_name">Daymark weather</string>
+    <string name="widget_description">Current conditions for the place Daymark last loaded. Daymark does not fetch weather for the widget.</string>
+    <string name="widget_config_title">Widget statistics</string>
+    <string name="widget_config_help">Choose statistics. Use the arrows to prioritise; higher items appear first when the widget is small.</string>
+    <string name="widget_save">Save widget</string>
+    <string name="widget_cancel">Cancel</string>
+    <string name="widget_move_up">Move statistic up</string>
+    <string name="widget_move_down">Move statistic down</string>
+    <string name="widget_next_hours">Next hours</string>
+    <string name="widget_footer">Daymark · Open-Meteo</string>
+    <string name="widget_place_empty">Daymark</string>
+    <string name="widget_status_missing">Open Daymark to load weather</string>
+    <string name="widget_status_updated">Updated %1$s</string>
+    <string name="widget_status_stale">May be out of date · %1$s</string>
+    <string name="widget_stat_temperature">Temperature</string>
+    <string name="widget_stat_feels_like">Feels</string>
+    <string name="widget_stat_humidity">Humidity</string>
+    <string name="widget_stat_wind">Wind</string>
+    <string name="widget_stat_rain">Rain</string>
+    <string name="widget_stat_hourly">Hourly forecast</string>
+    <string name="widget_stat_rainfall">Rainfall</string>
+    <string name="widget_stat_uv">UV</string>
+    <string name="widget_stat_air">Air</string>
+    <string name="widget_stat_pressure">Pressure</string>
+    <string name="widget_stat_visibility">Visibility</string>
+    <string name="widget_stat_sun">Sunrise/set</string>
 </resources>

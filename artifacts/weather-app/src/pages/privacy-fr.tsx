@@ -17,7 +17,7 @@ export default function PrivacyFr() {
       brandNote="Politique de confidentialité"
       backLabel="← Retour à la météo"
       switcherLabel="Langue de la politique"
-      effectiveText="Date d’entrée en vigueur : 27 octobre 2026 · Dernière mise à jour : 27 novembre 2026"
+      effectiveText="Date d’entrée en vigueur : 27 octobre 2026 · Dernière mise à jour : 28 novembre 2026"
       tagline="Daymark — la météo, simplement"
     >
       <p>
@@ -164,10 +164,24 @@ export default function PrivacyFr() {
         uniquement pour éviter de répéter une demande d’autorisation de microphone après qu’elle a
         déjà été demandée ou refusée.
         Aucune de ces valeurs n’est un historique de localisation, de recherche, de transcription ou de
-        météo, et Daymark n’en conserve aucun. Le service worker du web/PWA met en cache les ressources
-        de l’application, et la recherche de localité utilise Cache Storage pour le jeu de données
-        statique ; ce sont des ressources de l’application, pas un historique utilisateur.
+        météo. Le web/PWA ne conserve pas ces historiques. Le service worker du web/PWA met en cache les
+        ressources de l’application, et la recherche de localité utilise Cache Storage pour le jeu de
+        données statique ; ce sont des ressources de l’application, pas un historique utilisateur.
         L’application Android charge le jeu de données depuis ses ressources intégrées.
+      </p>
+      <p>
+        Sur Android, vous pouvez ajouter un widget météo à l’écran d’accueil, le redimensionner et
+        choisir, pour chaque widget, les statistiques affichées et leur ordre. Tant qu’au moins un
+        widget est présent, Daymark conserve sur l’appareil une seule copie de la dernière prévision
+        que l’application a déjà chargée : le nom du lieu affiché dans l’application, l’unité, l’heure
+        d’enregistrement et les valeurs nécessaires au dessin du widget. Cette copie est remplacée
+        lorsque l’application charge une nouvelle prévision. Ce n’est pas un historique des prévisions
+        précédentes, et elle ne contient pas de coordonnées. Le widget lit cette copie enregistrée. Il
+        ne demande pas votre position, n’effectue pas de mise à jour météo en arrière-plan et ne
+        contacte pas Open-Meteo ni aucun autre serveur de lui-même. Si la prévision enregistrée est
+        ancienne, le widget continue de l’afficher et indique qu’elle peut être obsolète. Retirer tous
+        les widgets supprime cette prévision enregistrée. Effacer le stockage de l’application la
+        supprime aussi.
       </p>
       <p>
         Le code applicatif de Daymark n’utilise pas de cookies, de stockage de session du navigateur

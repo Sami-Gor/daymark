@@ -17,7 +17,7 @@ export default function PrivacyEs() {
       brandNote="Política de privacidad"
       backLabel="← Volver al tiempo"
       switcherLabel="Idioma de la política"
-      effectiveText="Fecha de entrada en vigor: 27 de octubre de 2026 · Última actualización: 27 de noviembre de 2026"
+      effectiveText="Fecha de entrada en vigor: 27 de octubre de 2026 · Última actualización: 28 de noviembre de 2026"
       tagline="Daymark — el tiempo, de forma sencilla"
     >
       <p>
@@ -157,11 +157,23 @@ export default function PrivacyEs() {
         <code>daymark.permissions</code>: el booleano <code>microphone-requested</code>, usado solo para
         evitar repetir una solicitud de permiso de micrófono después de haberla solicitado o de que
         se haya denegado. Ninguno de esos
-        valores es un historial de ubicación, búsquedas, transcripciones ni del tiempo, y Daymark no
+        valores es un historial de ubicación, búsquedas, transcripciones ni del tiempo. La web/PWA no
         conserva esos historiales. El service worker de la web/PWA guarda en caché los recursos de la
         aplicación, y la búsqueda de localidades usa Cache Storage para el conjunto de datos estático;
         son recursos de la aplicación, no historial del usuario. La app de Android carga el conjunto de
         datos desde sus recursos integrados.
+      </p>
+      <p>
+        En Android, puedes añadir un widget del tiempo a la pantalla de inicio, cambiar su tamaño y
+        elegir, en cada widget, las estadísticas y su orden. Mientras haya al menos un widget, Daymark
+        guarda en el dispositivo una sola copia del último pronóstico que la app ya cargó: el nombre
+        del lugar que ves en la app, la unidad, la hora en que se guardó y los valores necesarios para
+        dibujar el widget. Esa copia se sustituye cuando la app carga un pronóstico nuevo. No es un
+        historial de pronósticos anteriores y no incluye coordenadas. El widget lee esa copia guardada.
+        No solicita tu ubicación, no actualiza el tiempo en segundo plano y no contacta por su cuenta
+        con Open-Meteo ni con ningún otro servidor. Si el pronóstico guardado es antiguo, el widget
+        sigue mostrándolo e indica que puede estar desactualizado. Quitar todos los widgets borra ese
+        pronóstico guardado. Borrar el almacenamiento de la app también lo borra.
       </p>
       <p>
         El código de la app Daymark no usa cookies, almacenamiento de sesión del navegador ni IndexedDB

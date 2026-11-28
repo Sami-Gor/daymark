@@ -2,4 +2,30 @@
 <resources>
     <string name="webview_required_title">Daymark necesita una versión más reciente de Android System WebView</string>
     <string name="webview_required_message">Actualiza Android System WebView desde Google Play y vuelve a abrir Daymark.</string>
+    <string name="widget_name">Tiempo Daymark</string>
+    <string name="widget_description">Condiciones actuales del lugar que Daymark cargó por última vez. Daymark no solicita el tiempo para el widget.</string>
+    <string name="widget_config_title">Estadísticas del widget</string>
+    <string name="widget_config_help">Elige las estadísticas. Las flechas marcan la prioridad: las primeras aparecen cuando el widget es pequeño.</string>
+    <string name="widget_save">Guardar</string>
+    <string name="widget_cancel">Cancelar</string>
+    <string name="widget_move_up">Subir estadística</string>
+    <string name="widget_move_down">Bajar estadística</string>
+    <string name="widget_next_hours">Próximas horas</string>
+    <string name="widget_footer">Daymark · Open-Meteo</string>
+    <string name="widget_place_empty">Daymark</string>
+    <string name="widget_status_missing">Abre Daymark para cargar el tiempo</string>
+    <string name="widget_status_updated">Actualizado a las %1$s</string>
+    <string name="widget_status_stale">Puede estar desactualizado · %1$s</string>
+    <string name="widget_stat_temperature">Temperatura</string>
+    <string name="widget_stat_feels_like">Sensación</string>
+    <string name="widget_stat_humidity">Humedad</string>
+    <string name="widget_stat_wind">Viento</string>
+    <string name="widget_stat_rain">Lluvia</string>
+    <string name="widget_stat_hourly">Pronóstico por hora</string>
+    <string name="widget_stat_rainfall">Precipitación</string>
+    <string name="widget_stat_uv">UV</string>
+    <string name="widget_stat_air">Aire</string>
+    <string name="widget_stat_pressure">Presión</string>
+    <string name="widget_stat_visibility">Visibilidad</string>
+    <string name="widget_stat_sun">Amanecer/atardecer</string>
 </resources>

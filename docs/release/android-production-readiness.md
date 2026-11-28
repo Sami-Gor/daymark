@@ -303,7 +303,9 @@ may kill the process while backgrounded; the app is expected to cold-start again
 Expected costs (not yet measured on hardware): one-off model load CPU burst;
 per-narration CPU at roughly real-time synthesis on the emulator (real devices
 expected faster); GPS radio only during "Use my location"; microphone only
-during recognition; no background services, no wake locks, no analytics.
+during recognition; no background weather job, no wake locks, no analytics.
+The home-screen widget is an `AppWidgetProvider`: the system asks it to redraw
+the forecast the app already saved. That redraw does not start a network request.
 Optional extended hardware QA: battery drain over 10 minutes of narration,
 device temperature, throttled performance after sustained narration, and
 cold-start after low-power mode. The recorded device session included a short
@@ -322,6 +324,7 @@ made that the extended soak was completed; it is not a blanket release gate.
 | Recognition transcript | Speech service | No | No (in-memory only) | — | No |
 | TTS narration text | Intent layer | No | Android English: no, local Kokoro; web: browser speech synthesis; Android French/Spanish: native Android system TTS. Remote processing depends on the selected voice/provider | Browser speech service (web) or Android system TTS (French/Spanish) | Daymark does not retain it; provider-side processing/retention depends on service |
 | Preferences | App | `localStorage` (`daymark.locale`) | No | — | Until cleared |
+| Widget forecast | Forecast the app already loaded | One on-device snapshot (place name, unit, display values; no coordinates) while a widget is placed; per-widget statistic choices | No. The widget does not call Open-Meteo or request location | — | Replaced on the next successful in-app load; deleted when every widget is removed or app storage is cleared |
 | Analytics | none | — | — | — | — |
 | Crash reports | none in-app | — | — | — | — |
 | App logs | Instrumentation | logcat only | No | — | Device log buffer |
@@ -332,7 +335,8 @@ uses a bundled GeoNames dataset. Android English narration runs locally through
 the bundled Kokoro model. Web narration and Android French/Spanish narration are
 handed to browser/system speech APIs; their processing depends on the selected
 provider and voice. Daymark does not retain narration text or location history
-and has no backend; Ask Daymark input is handed to the browser/platform
+and has no backend. The Android widget keeps one latest forecast on the device
+and does not add a background weather request. Ask Daymark input is handed to the browser/platform
 recognition service and may be processed remotely. Assess these provider flows
 against current Data safety definitions rather than treating “not stored by
 Daymark” as equivalent to “not transmitted off device.”
