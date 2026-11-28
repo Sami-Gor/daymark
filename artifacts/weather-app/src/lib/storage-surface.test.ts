@@ -10,7 +10,10 @@ import { LOCALE_STORAGE_KEY } from './i18n';
  * Daymark is allowed exactly one app-controlled persistence key:
  * `daymark.locale` (a non-sensitive display preference) owned by lib/i18n.ts.
  * Location, search queries, transcripts, weather payloads and alert data must
- * never be persisted.
+ * never be persisted in web storage. The Android home-screen widget keeps one
+ * native snapshot of the latest forecast the app already loaded; that store is
+ * SharedPreferences written by WidgetSync, not localStorage, and it is covered
+ * by src/lib/widget-snapshot.test.ts.
  *
  * The service worker intentionally uses Cache Storage for static app-shell
  * assets; that is PWA asset caching, not user-state persistence, and is only

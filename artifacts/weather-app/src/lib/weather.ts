@@ -83,7 +83,9 @@ const WeatherResponseSchema = z
         weather_code: nullableNumber,
         uv_index: nullableNumber,
         wind_speed_10m: nullableNumber,
+        wind_direction_10m: nullableNumber,
         wind_gusts_10m: nullableNumber,
+        pressure_msl: nullableNumber,
         rain: nullableNumber,
         showers: nullableNumber,
         snowfall: nullableNumber,
@@ -104,6 +106,7 @@ const WeatherResponseSchema = z
         wind_speed_10m: numberArray,
         wind_gusts_10m: numberArray,
         apparent_temperature: numberArray,
+        visibility: numberArray,
       })
       .passthrough()
       .nullish(),
@@ -233,8 +236,8 @@ export async function fetchWeather(place: Place): Promise<WeatherPayload> {
   const weatherParams = new URLSearchParams({
     latitude: String(place.latitude),
     longitude: String(place.longitude),
-    current: 'temperature_2m,relative_humidity_2m,dew_point_2m,apparent_temperature,is_day,precipitation,rain,cloud_cover,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,uv_index,uv_index_clear_sky',
-    hourly: 'temperature_2m,apparent_temperature,precipitation,rain,showers,snowfall,precipitation_probability,weather_code,wind_speed_10m,wind_gusts_10m,uv_index,uv_index_clear_sky',
+    current: 'temperature_2m,relative_humidity_2m,dew_point_2m,apparent_temperature,is_day,precipitation,rain,cloud_cover,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,pressure_msl,uv_index,uv_index_clear_sky',
+    hourly: 'temperature_2m,apparent_temperature,precipitation,rain,showers,snowfall,precipitation_probability,weather_code,wind_speed_10m,wind_gusts_10m,uv_index,uv_index_clear_sky,visibility',
     daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,sunrise,sunset,uv_index_max,uv_index_clear_sky_max',
     forecast_days: '7',
     timezone: 'auto',

@@ -34,6 +34,7 @@ import { WeatherAlerts } from '@/components/weather/WeatherAlerts';
 import { deriveDayCue } from '@/lib/day-cue';
 import { ensureLocalityIndex, lookupLocality } from '@/lib/locality';
 import { useLocale } from '@/hooks/use-locale';
+import { useWidgetForecastSync } from '@/hooks/use-widget-forecast-sync';
 
 const LONDON = { name: 'London', admin1: 'England', country: 'United Kingdom', latitude: 51.5074, longitude: -0.1278 };
 
@@ -155,6 +156,7 @@ function Home() {
   }, [weatherState.time, t, locale]);
   const dayCue = useMemo(() => (weather ? deriveDayCue(weather) : null), [weather]);
   const privacyHref = locale === 'fr' ? '/fr/privacy' : locale === 'es' ? '/es/privacy' : '/privacy';
+  useWidgetForecastSync(weather, place, unit, locale);
 
   return (
     <div className="weather-app">

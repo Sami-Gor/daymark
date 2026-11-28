@@ -161,6 +161,7 @@ test.describe('privacy policy pages', () => {
       expect(text).toContain(PRIVACY_EXPECTATIONS[policy.lang].versionNote);
       expect(text).toContain(PRIVACY_EXPECTATIONS[policy.lang].precisePermission);
       expect(text).toContain(PRIVACY_EXPECTATIONS[policy.lang].lastUpdated);
+      expect(text).toContain(PRIVACY_EXPECTATIONS[policy.lang].widget);
       expect(text).not.toMatch(/collects? no data/i);
     }
   });
