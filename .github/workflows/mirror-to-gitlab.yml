@@ -20,6 +20,10 @@ jobs:
     env:
       GITLAB_TOKEN: ${{ secrets.GITLAB_MIRROR_TOKEN }}
       REPO_NAME: ${{ github.event.repository.name }}
+      BATCH_SIZE: "40"
+      MAX_ATTEMPTS: "4"
+      RETRY_BASE_DELAY_SECONDS: "15"
+      RETRY_JITTER_MAX_SECONDS: "5"
 
     steps:
       - name: Clone GitHub repository
@@ -32,91 +36,326 @@ jobs:
             "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
             repo.git
 
-      - name: Push branches and tags to GitLab
+      - name: Mirror push event or full synchronisation
+        env:
+          REF_DELETED: ${{ github.event.deleted }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
-
           cd repo.git
 
           DEST="https://oauth2:${GITLAB_TOKEN}@gitlab.com/Sami-Gor/${REPO_NAME}.git"
+          BATCH_SIZE="${BATCH_SIZE-40}"
+          MAX_ATTEMPTS="${MAX_ATTEMPTS:-4}"
+          RETRY_BASE_DELAY_SECONDS="${RETRY_BASE_DELAY_SECONDS:-15}"
+          RETRY_JITTER_MAX_SECONDS="${RETRY_JITTER_MAX_SECONDS:-5}"
 
-          # Publish every GitHub branch and tag, one ref at a time. A
-          # non-fast-forward rejection on one branch must not prevent
-          # unrelated refs from being attempted. The step still fails after
-          # all refs have been attempted if any source ref was not mirrored.
-          #
-          # No --force and no --prune are used. A GitLab-only branch or tag is
-          # intentionally left alone, and a divergent branch must be resolved
-          # explicitly rather than being overwritten by this workflow.
-          failed_refs=()
-          excluded_refs=()
-
-          push_ref() {
-            local ref="$1"
-            echo "::group::Push ${ref}"
-            if git push --porcelain "$DEST" "${ref}:${ref}"; then
-              echo "Mirrored ${ref}"
-            else
-              echo "::error::Mirror failed for ${ref}"
-              failed_refs+=("$ref")
-            fi
-            echo "::endgroup::"
-          }
-
-          while IFS= read -r ref; do
-            case "$ref" in
-              refs/heads/dependabot/*)
-                echo "Skipping automated ref ${ref}"
-                excluded_refs+=("$ref")
-                continue
-                ;;
-            esac
-            push_ref "$ref"
-          done < <(git for-each-ref --format='%(refname)' refs/heads refs/tags)
-
-          if (( ${#excluded_refs[@]} > 0 )); then
-            {
-              echo "### Skipped automated Dependabot refs"
-              printf -- '- `%s`\n' "${excluded_refs[@]}"
-              echo
-              echo "These refs are intentionally not mirrored; the GitLab branch is left untouched."
-            } >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-          if (( ${#failed_refs[@]} > 0 )); then
-            {
-              echo "### Mirror failures"
-              printf -- '- `%s`\n' "${failed_refs[@]}"
-              echo
-              echo "No force push was attempted. Resolve each divergence explicitly."
-            } >> "$GITHUB_STEP_SUMMARY"
-            echo "::error::${#failed_refs[@]} ref(s) failed to mirror"
+          case "$BATCH_SIZE" in
+            ''|*[!0-9]*) echo "::error::BATCH_SIZE must be a positive integer, got: $BATCH_SIZE"; exit 1 ;;
+          esac
+          if [ "$BATCH_SIZE" -le 0 ]; then
+            echo "::error::BATCH_SIZE must be a positive integer, got: $BATCH_SIZE"
             exit 1
           fi
 
+          redact() {
+            printf '%s\n' "$1" | sed -E 's#oauth2:[^@/[:space:]]+@#oauth2:***@#g'
+          }
+
+          summary() {
+            printf '%s\n' "$*" >> "$GITHUB_STEP_SUMMARY"
+          }
+
+          failed_refs=()
+          problem_refs=()
+          excluded_refs=()
+          retry_events=0
+          batch_number=0
+
+          is_rate_limit() {
+            printf '%s\n' "$1" | grep -Eqi 'HTTP[ /]?429|429 Too Many Requests|returned error: 429|error: 429|rate[ -]?limit|too many requests'
+          }
+
+          mark_problem() {
+            local ref
+            for ref in "$@"; do
+              problem_refs+=("$ref")
+            done
+          }
+
+          push_batch() {
+            local label="$1"
+            shift
+            local refs=("$@")
+            local refspecs=()
+            local ref attempt rc output redacted line
+            local new_count updated_count uptodate_count rejected_count unclassified_count
+            local -a rejected_refs=()
+            local -a unclassified_refs=()
+            for ref in "${refs[@]}"; do
+              refspecs+=("${ref}:${ref}")
+            done
+
+            attempt=1
+            while (( attempt <= MAX_ATTEMPTS )); do
+              set +e
+              output=$(git push --porcelain "$DEST" "${refspecs[@]}" 2>&1)
+              rc=$?
+              set -e
+              redacted=$(redact "$output")
+
+              if [ "$rc" -eq 0 ]; then
+                new_count=0; updated_count=0; uptodate_count=0; rejected_count=0; unclassified_count=0
+                rejected_refs=(); unclassified_refs=()
+                while IFS= read -r line; do
+                  [ -n "$line" ] || continue
+                  local flag="${line:0:1}" rest="${line:1}" refspec
+                  case "$rest" in $'\t'*) ;; *) continue ;; esac
+                  refspec=${rest#$'\t'}
+                  refspec=${refspec%%$'\t'*}
+                  ref=${refspec%%:*}
+                  case "$flag" in
+                    '*') new_count=$((new_count + 1)) ;;
+                    ' ') updated_count=$((updated_count + 1)) ;;
+                    '=') uptodate_count=$((uptodate_count + 1)) ;;
+                    '!') rejected_count=$((rejected_count + 1)); rejected_refs+=("$ref") ;;
+                    *) unclassified_count=$((unclassified_count + 1)); unclassified_refs+=("$ref") ;;
+                  esac
+                done < <(printf '%s\n' "$redacted")
+                summary "- Batch ${batch_number} (${label}): intended ${#refs[@]}; new ${new_count}; updated ${updated_count}; up-to-date ${uptodate_count}; rejected ${rejected_count}; unclassified ${unclassified_count}; retries $((attempt - 1)); final success"
+                if (( rejected_count > 0 )); then mark_problem "${rejected_refs[@]}"; fi
+                if (( unclassified_count > 0 )); then mark_problem "${unclassified_refs[@]}"; fi
+                return 0
+              fi
+
+              if is_rate_limit "$redacted"; then
+                retry_events=$((retry_events + 1))
+                if (( attempt < MAX_ATTEMPTS )); then
+                  local delay=$(( RETRY_BASE_DELAY_SECONDS * (1 << (attempt - 1)) ))
+                  local jitter=0
+                  if (( RETRY_JITTER_MAX_SECONDS > 0 )); then
+                    jitter=$(( RANDOM % (RETRY_JITTER_MAX_SECONDS + 1) ))
+                  fi
+                  echo "HTTP 429 rate limit on batch ${batch_number}; retry ${attempt}/${MAX_ATTEMPTS} after $((delay + jitter))s"
+                  summary "- Batch ${batch_number} (${label}): HTTP 429; retry ${attempt}/${MAX_ATTEMPTS} after $((delay + jitter))s"
+                  sleep $((delay + jitter))
+                  attempt=$((attempt + 1))
+                  continue
+                fi
+                mark_problem "${refs[@]}"
+                if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
+                  for ref in "${refs[@]}"; do failed_refs+=("$ref"); done
+                fi
+                summary "- Batch ${batch_number} (${label}): intended ${#refs[@]}; HTTP 429 retry limit reached; refs deferred to final verification"
+                return 2
+              fi
+
+              new_count=0; updated_count=0; uptodate_count=0; rejected_count=0; unclassified_count=0
+              rejected_refs=(); unclassified_refs=()
+              while IFS= read -r line; do
+                [ -n "$line" ] || continue
+                local flag="${line:0:1}" rest="${line:1}" refspec
+                case "$rest" in $'\t'*) ;; *) continue ;; esac
+                refspec=${rest#$'\t'}
+                refspec=${refspec%%$'\t'*}
+                ref=${refspec%%:*}
+                case "$flag" in
+                  '*') new_count=$((new_count + 1)) ;;
+                  ' ') updated_count=$((updated_count + 1)) ;;
+                  '=') uptodate_count=$((uptodate_count + 1)) ;;
+                  '!') rejected_count=$((rejected_count + 1)); rejected_refs+=("$ref") ;;
+                  *) unclassified_count=$((unclassified_count + 1)); unclassified_refs+=("$ref") ;;
+                esac
+              done < <(printf '%s\n' "$redacted")
+              if (( rejected_count == 0 && unclassified_count == 0 )); then
+                unclassified_refs=("${refs[@]}")
+                unclassified_count=${#refs[@]}
+              fi
+              if (( rejected_count > 0 )); then mark_problem "${rejected_refs[@]}"; fi
+              if (( unclassified_count > 0 )); then mark_problem "${unclassified_refs[@]}"; fi
+              if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
+                if (( rejected_count > 0 )); then for ref in "${rejected_refs[@]}"; do failed_refs+=("$ref"); done; fi
+                if (( unclassified_count > 0 )); then for ref in "${unclassified_refs[@]}"; do failed_refs+=("$ref"); done; fi
+              fi
+              echo "$redacted"
+              summary "- Batch ${batch_number} (${label}): intended ${#refs[@]}; new ${new_count}; updated ${updated_count}; up-to-date ${uptodate_count}; rejected ${rejected_count}; unclassified ${unclassified_count}; retries $((attempt - 1)); final failed"
+              return 1
+            done
+          }
+
+          if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
+            if [ "${REF_DELETED:-false}" = "true" ]; then
+              summary "- Push event for ${GITHUB_REF}: deleted ref; no GitLab deletion performed and verification skipped"
+              exit 0
+            fi
+            case "${GITHUB_REF}" in
+              refs/heads/dependabot/*)
+                summary "- Push event for ${GITHUB_REF}: automated Dependabot ref skipped"
+                exit 0
+                ;;
+            esac
+            batch_number=1
+            push_batch "push event" "${GITHUB_REF}" || true
+            if (( ${#failed_refs[@]} > 0 )); then
+              summary "### Push-event failure"
+              printf -- '- `%s`\n' "${failed_refs[@]}" >> "$GITHUB_STEP_SUMMARY"
+              echo "::error::push event ref failed to mirror"
+              exit 1
+            fi
+          else
+            source_refs=()
+            source_oids=()
+            source_file=$(mktemp)
+            git for-each-ref --format='%(refname) %(objectname)' refs/heads refs/tags | sort > "$source_file"
+            while IFS=' ' read -r ref oid; do
+              case "$ref" in
+                refs/heads/dependabot/*)
+                  excluded_refs+=("$ref")
+                  continue
+                  ;;
+              esac
+              source_refs+=("$ref")
+              source_oids+=("$oid")
+            done < "$source_file"
+            rm -f "$source_file"
+
+            if (( ${#source_refs[@]} == 0 )); then
+              echo "::error::full-sync enumeration produced no intended refs"
+              summary "### Full-sync failure"
+              summary "No intended branches or tags were enumerated."
+              exit 1
+            fi
+            if (( ${#excluded_refs[@]} > 0 )); then
+              summary "### Skipped automated Dependabot refs"
+              printf -- '- `%s`\n' "${excluded_refs[@]}" >> "$GITHUB_STEP_SUMMARY"
+            fi
+
+            offset=0
+            while (( offset < ${#source_refs[@]} )); do
+              batch_number=$((batch_number + 1))
+              batch=("${source_refs[@]:offset:BATCH_SIZE}")
+              push_batch "full sync" "${batch[@]}" || true
+              offset=$((offset + BATCH_SIZE))
+            done
+
+            set +e
+            remote_output=$(git ls-remote "$DEST" 2>&1)
+            remote_rc=$?
+            set -e
+            remote_redacted=$(redact "$remote_output")
+            if [ "$remote_rc" -ne 0 ]; then
+              echo "$remote_redacted"
+              summary "### Full-sync failure"
+              summary "Destination ref listing failed; no verification result."
+              exit 1
+            fi
+
+            dest_refs=()
+            dest_oids=()
+            remote_file=$(mktemp)
+            printf '%s\n' "$remote_output" | awk 'NF == 2 { print $1 " " $2 }' > "$remote_file"
+            while read -r oid ref; do
+              case "$ref" in
+                *'^{}'*) continue ;;
+              esac
+              [ -n "$ref" ] && dest_refs+=("$ref") && dest_oids+=("$oid")
+            done < "$remote_file"
+            rm -f "$remote_file"
+
+            verified_count=0; missing_count=0; mismatched_count=0
+            for i in "${!source_refs[@]}"; do
+              ref=${source_refs[$i]}
+              expected=${source_oids[$i]}
+              actual=""
+              if (( ${#dest_refs[@]} > 0 )); then
+                for j in "${!dest_refs[@]}"; do
+                  if [ "${dest_refs[$j]}" = "$ref" ]; then actual=${dest_oids[$j]}; break; fi
+                done
+              fi
+              if [ -z "$actual" ]; then
+                missing_count=$((missing_count + 1))
+                echo "::error::Missing destination ref: $ref"
+                summary "- Missing: \`$ref\` expected \`$expected\`"
+              elif [ "$actual" != "$expected" ]; then
+                mismatched_count=$((mismatched_count + 1))
+                echo "::error::Mismatched destination ref: $ref"
+                summary "- Mismatched: \`$ref\` expected \`$expected\` got \`$actual\`"
+              else
+                verified_count=$((verified_count + 1))
+              fi
+            done
+
+            if (( ${#problem_refs[@]} > 0 )); then
+              for ref in "${problem_refs[@]}"; do
+                actual=""
+                if (( ${#dest_refs[@]} > 0 )); then
+                  for j in "${!dest_refs[@]}"; do
+                    if [ "${dest_refs[$j]}" = "$ref" ]; then actual=${dest_oids[$j]}; break; fi
+                  done
+                fi
+                expected=""
+                for i in "${!source_refs[@]}"; do
+                  if [ "${source_refs[$i]}" = "$ref" ]; then expected=${source_oids[$i]}; break; fi
+                done
+                if [ -n "$actual" ] && [ "$actual" = "$expected" ]; then
+                  summary "- Verified despite failed push attempt: \`$ref\`"
+                fi
+              done
+            fi
+
+            summary "### Final verification"
+            summary "- Intended: ${#source_refs[@]}; verified: ${verified_count}; missing: ${missing_count}; mismatched: ${mismatched_count}; retry events: ${retry_events}"
+            if (( missing_count > 0 || mismatched_count > 0 )); then
+              echo "::error::full sync verification failed: missing=${missing_count} mismatched=${mismatched_count}"
+              exit 1
+            fi
+          fi
+          summary "Retry events: ${retry_events}"
+
       - name: Verify default branch
         if: always()
+        env:
+          REF_DELETED: ${{ github.event.deleted }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
-
           cd repo.git
-
           DEST="https://oauth2:${GITLAB_TOKEN}@gitlab.com/Sami-Gor/${REPO_NAME}.git"
 
-          DEFAULT_BRANCH="${{ github.event.repository.default_branch }}"
+          redact() {
+            printf '%s\n' "$1" | sed -E 's#oauth2:[^@/[:space:]]+@#oauth2:***@#g'
+          }
+
+          if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${REF_DELETED:-false}" = "true" ]; then
+            echo "Default-branch verification skipped: deleted ref"
+            echo "- Default-branch verification: skipped for deleted ref" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${GITHUB_REF}" != "refs/heads/${DEFAULT_BRANCH}" ]; then
+            echo "Default-branch verification not applicable to push ${GITHUB_REF}"
+            echo "- Default-branch verification: not applicable to ${GITHUB_REF}" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
 
           SOURCE_SHA="$(git rev-parse "refs/heads/${DEFAULT_BRANCH}")"
-          DEST_SHA="$(git ls-remote "$DEST" "refs/heads/${DEFAULT_BRANCH}" | awk '{print $1}')"
-
+          set +e
+          remote_output=$(git ls-remote "$DEST" 2>&1)
+          remote_rc=$?
+          set -e
+          remote_redacted=$(redact "$remote_output")
+          if [ "$remote_rc" -ne 0 ]; then
+            echo "$remote_redacted"
+            echo "::error::default-branch destination listing failed"
+            exit 1
+          fi
+          DEST_SHA="$(printf '%s\n' "$remote_output" | awk -v ref="refs/heads/${DEFAULT_BRANCH}" '$2 == ref { print $1; exit }')"
           echo "GitHub ${DEFAULT_BRANCH}: ${SOURCE_SHA}"
           echo "GitLab ${DEFAULT_BRANCH}: ${DEST_SHA}"
-
           {
             echo "### Default-branch verification"
             echo "- GitHub: \`${DEFAULT_BRANCH}\` = \`${SOURCE_SHA}\`"
             echo "- GitLab: \`${DEFAULT_BRANCH}\` = \`${DEST_SHA}\`"
           } >> "$GITHUB_STEP_SUMMARY"
-
           if [ "$SOURCE_SHA" != "$DEST_SHA" ]; then
             echo "::error::GitHub and GitLab default-branch SHAs differ"
             exit 1
