@@ -15,8 +15,6 @@ concurrency:
 
 jobs:
   mirror:
-    if: github.actor != 'dependabot[bot]' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-
     runs-on: ubuntu-latest
 
     env:
@@ -51,6 +49,7 @@ jobs:
           # intentionally left alone, and a divergent branch must be resolved
           # explicitly rather than being overwritten by this workflow.
           failed_refs=()
+          excluded_refs=()
 
           push_ref() {
             local ref="$1"
@@ -65,8 +64,24 @@ jobs:
           }
 
           while IFS= read -r ref; do
+            case "$ref" in
+              refs/heads/dependabot/*)
+                echo "Skipping automated ref ${ref}"
+                excluded_refs+=("$ref")
+                continue
+                ;;
+            esac
             push_ref "$ref"
           done < <(git for-each-ref --format='%(refname)' refs/heads refs/tags)
+
+          if (( ${#excluded_refs[@]} > 0 )); then
+            {
+              echo "### Skipped automated Dependabot refs"
+              printf -- '- `%s`\n' "${excluded_refs[@]}"
+              echo
+              echo "These refs are intentionally not mirrored; the GitLab branch is left untouched."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
           if (( ${#failed_refs[@]} > 0 )); then
             {
