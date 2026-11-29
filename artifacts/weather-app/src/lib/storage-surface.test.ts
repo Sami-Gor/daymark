@@ -16,7 +16,9 @@ import { UNIT_STORAGE_KEY } from './unit-preference';
  * never be persisted in web storage. The Android home-screen widget keeps one
  * native snapshot of the latest forecast the app already loaded; that store is
  * SharedPreferences written by WidgetSync, not localStorage, and it is covered
- * by src/lib/widget-snapshot.test.ts.
+ * by src/lib/widget-snapshot.test.ts. The Android voice module separately keeps
+ * one private app-state boolean (`microphone-requested`) in SharedPreferences
+ * named `daymark.permissions`.
  *
  * The service worker intentionally uses Cache Storage for static app-shell
  * assets; that is PWA asset caching, not user-state persistence, and is only
@@ -24,6 +26,8 @@ import { UNIT_STORAGE_KEY } from './unit-preference';
  */
 const APPROVED_LOCALE_KEY = 'daymark.locale';
 const APPROVED_UNIT_KEY = 'daymark.unit';
+const ANDROID_PERMISSION_PREFS = 'daymark.permissions';
+const ANDROID_PERMISSION_KEY = 'microphone-requested';
 const USER_STATE_APIS = ['sessionStorage', 'indexedDB', 'document.cookie', 'navigator.storage'];
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -75,6 +79,16 @@ describe('persisted storage surface', () => {
         expect(source.includes(api), `${relative(file)} must not use ${api}`).toBe(false);
       }
     }
+  });
+
+  it('keeps the Android permission prompt flag to the one documented private preference', () => {
+    const voiceSource = readFileSync(
+      path.join(projectRoot, 'android/daymark-voice/src/main/java/io/github/sami_gor/daymark/voice/ParakeetSpeechRecognitionPlugin.java'),
+      'utf8',
+    );
+    expect(voiceSource).toContain(`PERMISSION_PREFS = "${ANDROID_PERMISSION_PREFS}"`);
+    expect(voiceSource).toContain(`MIC_REQUESTED_KEY = "${ANDROID_PERMISSION_KEY}"`);
+    expect(voiceSource).toContain('SharedPreferences');
   });
 
   it('keeps the service worker on static asset caching without user-state storage APIs', () => {
