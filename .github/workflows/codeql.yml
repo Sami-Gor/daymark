@@ -28,6 +28,8 @@ jobs:
           languages: javascript-typescript,actions
       - uses: github/codeql-action/autobuild@v4
       - uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:javascript-typescript
 
   # The Capacitor native plugins are the security-critical code in this
   # repository — the on-device speech recogniser and the offline narration
@@ -53,3 +55,5 @@ jobs:
           languages: java-kotlin
           build-mode: none
       - uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:java-kotlin
