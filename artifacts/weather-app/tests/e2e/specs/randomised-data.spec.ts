@@ -111,6 +111,8 @@ test.describe('randomised and boundary weather data', () => {
 
   test('handles temperature boundaries without layout overflow on a narrow phone', async ({ api, page, dashboard, random }) => {
     const boundaries = [-50, -0.4, 0, 60];
+    // The unit preference now survives navigation, so each boundary starts from Celsius.
+    await page.addInitScript(() => window.localStorage.removeItem('daymark.unit'));
     for (const temperatureC of boundaries) {
       const scenario = generateWeatherScenario(random);
       await api.forecast(buildForecastForScenario({ ...scenario, temperatureC }));

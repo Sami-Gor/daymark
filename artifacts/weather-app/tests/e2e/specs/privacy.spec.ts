@@ -2,8 +2,9 @@ import { expect, test } from '../support/fixtures';
 import { PRIVACY_EXPECTATIONS, PRIVACY_POLICIES } from '../support/test-data';
 
 /*
- * Privacy: what the app persists (only the language preference) and the public
- * policy pages, which are permanent per-language URLs with confirmed copy.
+ * Privacy: what the app persists (language, and the temperature unit only after
+ * the user chooses one) and the public policy pages, which are permanent
+ * per-language URLs with confirmed copy.
  */
 
 test.describe('privacy-safe persisted storage', () => {
@@ -146,6 +147,7 @@ test.describe('privacy policy pages', () => {
       }
       expect(text).toContain('Open-Meteo');
       expect(text).toContain('daymark.locale');
+      expect(text).toContain('daymark.unit');
       expect(text).toContain('daymark.permissions');
       expect(text).toContain('microphone-requested');
       expect(text).toContain(PRIVACY_EXPECTATIONS[policy.lang].location);
