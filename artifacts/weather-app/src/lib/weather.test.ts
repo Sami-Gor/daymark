@@ -299,6 +299,10 @@ describe('fetchWeather', () => {
       expect(url).toContain('latitude=51.51');
       expect(url).toContain('longitude=-0.13');
     }
+    const forecast = calls.find((url) => url.includes('api.open-meteo.com/v1/forecast')) ?? '';
+    expect(forecast).toContain('pressure_msl');
+    expect(forecast).toContain('visibility');
+    expect(forecast).not.toContain('air-quality-api');
   });
 });
 

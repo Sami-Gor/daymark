@@ -241,7 +241,8 @@ export const PRIVACY_EXPECTATIONS = {
     ipMetadata: 'source IP address and requested URL',
     versionNote: 'Daymark V1 (version 1.0.0)',
     precisePermission: 'ACCESS_FINE_LOCATION',
-    lastUpdated: 'November 27, 2026',
+    lastUpdated: 'November 28, 2026',
+    widget: 'does not request your location',
     operator: 'Daymark is operated by Sami.',
   },
   fr: {
@@ -257,7 +258,8 @@ export const PRIVACY_EXPECTATIONS = {
     ipMetadata: 'adresse IP source et l’URL demandée',
     versionNote: 'Daymark V1 (version 1.0.0)',
     precisePermission: 'ACCESS_FINE_LOCATION',
-    lastUpdated: '27 novembre 2026',
+    lastUpdated: '28 novembre 2026',
+    widget: 'ne demande pas votre position',
     operator: 'Daymark est exploité par Sami.',
   },
   es: {
@@ -273,7 +275,8 @@ export const PRIVACY_EXPECTATIONS = {
     ipMetadata: 'dirección IP de origen y la URL solicitada',
     versionNote: 'Daymark V1 (versión 1.0.0)',
     precisePermission: 'ACCESS_FINE_LOCATION',
-    lastUpdated: '27 de noviembre de 2026',
+    lastUpdated: '28 de noviembre de 2026',
+    widget: 'No solicita tu ubicación',
     operator: 'Daymark está operado por Sami.',
   },
 } as const;

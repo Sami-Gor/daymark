@@ -20,7 +20,7 @@ export default function Privacy() {
       brandNote="Privacy Policy"
       backLabel="← Back to weather"
       switcherLabel="Policy language"
-      effectiveText="Effective date: October 27, 2026 · Last updated: November 27, 2026"
+      effectiveText="Effective date: October 27, 2026 · Last updated: November 28, 2026"
       tagline="Daymark — weather, simply"
     >
       <p>
@@ -156,11 +156,22 @@ export default function Privacy() {
         Android app also stores one private app-state value in SharedPreferences named
         <code>daymark.permissions</code>: the boolean <code>microphone-requested</code>, used only to
         avoid repeatedly prompting for microphone permission after it has already been requested or
-        denied. Neither value is location,
-        search, transcript, or weather history, and Daymark stores none of those histories. The web/PWA
-        service worker caches app-shell resources, and the locality lookup uses Cache Storage for the
-        static dataset; those are application resources, not user history. The Android app loads the
-        locality dataset from bundled assets.
+        denied. Neither value is a location, search, transcript, or weather history. The web/PWA does
+        not store those histories. The web/PWA service worker caches app-shell resources, and the
+        locality lookup uses Cache Storage for the static dataset; those are application resources, not
+        user history. The Android app loads the locality dataset from bundled assets.
+      </p>
+      <p>
+        On Android, you can add a home-screen weather widget, resize it, and choose the statistics and
+        their order for each widget. While at least one widget is on the home screen, Daymark keeps one
+        copy on the device of the latest forecast the app has already loaded: the place name shown in
+        the app, the temperature unit, the time that forecast was saved, and the weather values needed
+        to draw the widget. That copy is replaced the next time the app loads a forecast. It is not a
+        history of earlier forecasts, and it does not include coordinates. The widget reads that saved
+        copy. It does not request your location, it does not refresh weather in the background, and it
+        does not contact Open-Meteo or any other server on its own. If the saved forecast is old, the
+        widget keeps showing it and marks it as possibly out of date. Removing every widget deletes
+        that saved forecast. Clearing the app&rsquo;s storage deletes it as well.
       </p>
       <p>
         Daymark&rsquo;s app code does not use cookies, browser session storage, or IndexedDB for user state. You can
