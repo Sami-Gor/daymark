@@ -2,7 +2,7 @@
 
 Status: implementation in progress on `release/v2-candidate` at
 `30ff64b5…`. Open pull-request status is not evidence that the candidate has
-passed verification. V2.2 road-map items are not current V2 behaviour.
+passed verification. Road-map items for a future version are not current V2 behaviour.
 
 This document tracks candidate Version 2 behaviour. It is not evidence that the
 candidate has passed device verification and must not be used to update the
@@ -42,7 +42,7 @@ sources for the candidate.
   ONNX Runtime can memory-map it, and the model is delivered to the device by
   Google Play. Inference never requires a network connection.
 - English narration remains on the bundled local Kokoro engine.
-- French and Spanish narration is unavailable in V2 and is planned for V2.2.
+- French and Spanish narration is unavailable in V2 and is planned for a future version.
   The app shows an explicit unavailable message. The Android system-TTS plugin
   is not registered, so there is no system-TTS, network-voice or browser
   fallback.
@@ -200,7 +200,7 @@ Android bundle is released.
       recognition sessions. No recognition payload appears in logcat.
 - [ ] French and Spanish narration: **not available in V2**; the app must show
       the explicit unavailable message and must not invoke system/network TTS.
-      The V2.2 on-device plan is not a current capability.
+      The plan for a future version is not a current capability.
 - [ ] English Kokoro works in airplane mode and does not use system TTS.
       **Partial — code inspection plus an airplane-mode playback observation.**
       A local observation on 2026-10-15 (device `Nothing A059P`, Android 16,

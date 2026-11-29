@@ -196,7 +196,7 @@ Engine selection (`src/lib/speech-engine.ts`):
 |---|---|---|
 | Android Capacitor, native available | English | Kokoro `bm_fable` |
 | Android Capacitor, native unavailable | English | Narration error shown; never falls back to system TTS (English stays local-only) |
-| Android Capacitor | French/Spanish | Unavailable in V2 (planned V2.2); no system/network/browser fallback |
+| Android Capacitor | French/Spanish | Unavailable in V2 (planned for a future version); no system/network/browser fallback |
 | Web/PWA/desktop | any | No voice feature |
 | iOS | any | No voice feature |
 

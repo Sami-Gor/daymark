@@ -109,15 +109,17 @@ rejection of coordinates), and size capacity. Vitest covers the snapshot built
 from a forecast payload and scans the widget sources for a network client.
 Browser tests cover the privacy-policy sentences.
 
+## Confirmed
+
+- Google Play Console Data safety. The owner confirmed on 29 November 2026
+  that the Data safety answers are unchanged. The widget does not transmit a
+  new copy of location or weather; Play's "collected" means transmitted off
+  the device, so this on-device snapshot is not a new collected type. No
+  background-location or background-weather answer was added. See the widget
+  row in `docs/release/play-console-checklist.md`.
+
 ## Still needs a person
 
-- Google Play Console Data safety. The widget does not transmit a new copy of
-  location or weather; Play's "collected" means transmitted off the device, so
-  this on-device snapshot should not be a new collected type. Someone with
-  Console access still has to confirm the live form does not claim Daymark
-  never stores a forecast on the device, and must not add a background-location
-  or background-weather answer. See the widget row in
-  `docs/release/play-console-checklist.md`.
 - Publish the updated English, French, and Spanish privacy policy with the
   website deploy and the Android build that contains the widget. The policy
   source in this repo is not live until that happens.

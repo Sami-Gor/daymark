@@ -12,7 +12,7 @@ import { initialSpeechUiState, reduceSpeechUi } from '@/lib/speech-ui-state';
  *
  * The web/PWA demo has no voice features. On Android, English narration uses
  * the bundled Kokoro engine. French and Spanish narration is unavailable in
- * V2 (planned V2.2) and intentionally has no Android system-TTS or browser
+ * V2 (planned for a future version) and intentionally has no Android system-TTS or browser
  * fallback.
  */
 export function useDaymarkSpeech() {

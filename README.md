@@ -39,7 +39,7 @@ Daymark is a client-side app on the web and in the Android WebView, with no Daym
 - **Dew point & comfort** — alongside humidity, because dew point is what your skin actually feels
 - **Location search** — switch to any city or town using Open-Meteo geocoding, with region/country disambiguation
 - **Severe weather risk** — forecast-derived wind, rain, snow, thunderstorm, heat and cold risks, clearly labelled as *not* official warnings
-- **Voice (Android only)** — the web/PWA demo has no Ask Daymark or Hear today controls and does not use browser speech APIs. On Android, English *Hear today* uses the bundled local Kokoro voice, and *Ask Daymark* uses the bundled Parakeet TDT 0.6B v3 model through sherpa-onnx on the device. French and Spanish narration is not available in V2 (planned for V2.2); no Android system-TTS or network fallback is used.
+- **Voice (Android only)** — the web/PWA demo has no Ask Daymark or Hear today controls and does not use browser speech APIs. On Android, English *Hear today* uses the bundled local Kokoro voice, and *Ask Daymark* uses the bundled Parakeet TDT 0.6B v3 model through sherpa-onnx on the device. French and Spanish narration is not available in V2 (planned for a future version); no Android system-TTS or network fallback is used.
 - **English, French and Spanish** — locale-aware UI, guidance, and alerts, with Android English voice features, defaulting to the browser language
 - **°C / °F toggle**, graceful offline shell, and installable as an app (PWA)
 
@@ -252,7 +252,7 @@ Further ideas are in exploration as Daymark continues to evolve.
 - The regional comparison uses the UKV model and is hidden where that model is not valid
 - Severe-weather risks are forecast-derived Daymark estimates, **not** official warnings
 - The web/PWA is a limited weather demo: it has no Ask Daymark or Hear today controls and does not invoke browser speech-recognition or speech-synthesis APIs.
-- On Android, English narration uses the bundled offline Kokoro voice. French and Spanish narration is not available in V2 and is planned for V2.2; the app shows an unavailable message and does not use Android system TTS or a network voice.
+- On Android, English narration uses the bundled offline Kokoro voice. French and Spanish narration is not available in V2 and is planned for a future version; the app shows an unavailable message and does not use Android system TTS or a network voice.
 - Android Ask Daymark uses the bundled Parakeet TDT 0.6B v3 int8 model through sherpa-onnx on supported Android 10+ versions (minSdk 29); the code path uses no platform recogniser or online fallback. This is source/test evidence, not a packet-level zero-egress guarantee.
 - The Android shell currently bundles the arm64-v8a Kokoro library only
 - Air-quality "nearby sensor" comparison is not yet wired to a sensor network; the regional forecast is shown

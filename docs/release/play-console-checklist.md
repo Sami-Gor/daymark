@@ -171,13 +171,15 @@ updates have **not** been entered in Console.
 - [ ] **Local preferences — not a Data Safety collection.** `daymark.locale`,
       `daymark.unit` (`C` or `F`) and Android `daymark.permissions`/`microphone-requested`
       remain on-device.
-- [ ] **Home-screen widget snapshot — not a new collected type.** While a widget
+- [x] **Home-screen widget snapshot — not a new collected type.** While a widget
       is placed, Android stores one latest forecast on the device (place name,
       unit and display values, not coordinates). The widget does not transmit
       that copy and does not request location or weather in the background.
-      Play defines collection as data transmitted off the device. Confirm the
-      live Data safety form does not claim Daymark never stores a forecast on
-      the device, and publish the privacy policy that describes the widget.
+      Play defines collection as data transmitted off the device. The owner
+      confirmed on 29 November 2026 that the Data safety answers are unchanged,
+      so this on-device copy is not a new collected type and no
+      background-location or background-weather answer was added. Publishing
+      the privacy policy that describes the widget is still a separate step.
 - [ ] **Precise location — V2 = No.** Android declares only
       `ACCESS_COARSE_LOCATION`; the latitude-aware grid is applied before
       requests. V1 still requires a precise-location row while it remains
@@ -299,7 +301,7 @@ adb shell am start -a android.intent.action.VIEW -d "https://daymark-weather.pag
 
 ## 9. Post-release housekeeping
 
-- [ ] Reconcile Data safety for the home-screen widget before the widget build ships: the widget stores one latest forecast on the device and does not fetch weather or request location itself. Confirm the Console form (see the widget row in §2) and publish the matching privacy policy. This checkbox cannot be completed from the repository.
+- [x] Reconcile Data safety for the home-screen widget before the widget build ships: the widget stores one latest forecast on the device and does not fetch weather or request location itself. The owner confirmed on 29 November 2026 that the Data safety answers are unchanged (see the widget row in §2). Publishing the matching privacy policy remains outstanding.
 - [ ] Reconcile Data safety for the shipped location and voice-input behaviour.
       Correct the form if it does not match what the app transmits and what
       third-party providers retain. Follow the guidance in §2 and the official
