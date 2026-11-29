@@ -1,0 +1,23 @@
+# The 16 GitLab-only refs found by the read-only audit of 2026-11-29.
+# Source: audit-evidence/gitlab-heads.txt and gitlab-tags.txt (git ls-remote of
+# https://gitlab.com/Sami-Gor/daymark.git), compared with github-heads.txt and
+# github-tags.txt. Columns (tab-separated): ref, kind, audit object ID,
+# audit peeled commit ("-" unless the ref is an annotated tag).
+# run-tests.sh seeds every one of these into the mock GitLab and asserts that
+# all 16 are unchanged after every simulated run.
+refs/heads/dependabot/github_actions/actions/setup-java-6	branch	3fce4c37f60adf8779acfc5fda6add0d483e020a	-
+refs/heads/dependabot/github_actions/pnpm/action-setup-6	branch	a8641075d864700c9f0d7851e7c9bd3c70e6babc	-
+refs/heads/dependabot/github_actions/pnpm/action-setup-6.1.0	branch	7334785a8772ff4d98653f127e9bffe4bfa1791a	-
+refs/heads/dependabot/npm_and_yarn/lucide-react-1.41.0	branch	4f1928d1b0b5e32d88cf991769fc182c038992e1	-
+refs/heads/dependabot/npm_and_yarn/lucide-react-1.48.0	branch	d02036762e8641bf46ea7e83d5097723be400e51	-
+refs/heads/dependabot/npm_and_yarn/multi-7f19880bf6	branch	34fee78f7950d98605b3ddd32282786f293867ff	-
+refs/heads/dependabot/npm_and_yarn/vite-7.3.7	branch	d680a5c8ee2cea029ea7fef2848b858bcd2772ac	-
+refs/heads/dependabot/npm_and_yarn/vite-8.2.2	branch	f79e6c80eca3b33700fb2e49367af550f11d7a36	-
+refs/heads/dependabot/npm_and_yarn/vitejs/plugin-react-6.1.1	branch	2a3f1de2f29e8db55d4440d952e6b7909e45529e	-
+refs/heads/dependabot/npm_and_yarn/zod-4.5.4	branch	36b92cb00e279839505028a1683c751b5a921a15	-
+refs/heads/dependabot/npm_and_yarn/zod-4.6.6	branch	c878dc8bd79e70f76f6c971d106a6052d021130f	-
+refs/heads/development/v2.1	branch	e09c34c40f7396079d73449478323eb6b80dde9c	-
+refs/heads/fix/android-ci-sherpa-fetch	branch	7b3bd6129cc749a253481b1a02e94f899e83a5ea	-
+refs/heads/release/v2-candidate	branch	72757faece48949aaa8665df9b16228ee4f3e4a5	-
+refs/tags/recovery/pnpm-action-setup-6.1.0-22d11d98	tag-annotated	d8a54f8e9558eaea242549b4d16dfb91560e602b	22d11d9817f010ea20b5796d721caacc78d2a712
+refs/tags/untagged-96e24daaf0f4564eb283	tag-lightweight	c371300b3908a8f9805078f26159ff1a44f6538a	-
