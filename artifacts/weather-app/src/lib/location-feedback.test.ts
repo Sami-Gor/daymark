@@ -3,6 +3,7 @@ import {
   locationFailureFromCode,
   locationFailureKey,
 } from './location-feedback';
+import { resolveDeviceLocation } from './location-privacy';
 
 describe('location failure feedback', () => {
   it('maps permission denial, unavailable and timeout codes', () => {
@@ -15,6 +16,25 @@ describe('location failure feedback', () => {
   it('maps an unsupported browser instead of treating it as a denial', () => {
     expect(locationFailureFromCode(undefined, false)).toBe('unsupported');
     expect(locationFailureKey('unsupported', false)).toBe('current.locationUnsupported');
+  });
+
+  it('has a distinct recovery message for an invalid fix', () => {
+    expect(locationFailureKey('invalid', false)).toBe('current.locationInvalid');
+    expect(locationFailureKey('invalid', true)).toBe('current.locationInvalid');
+  });
+
+  it('treats a non-finite fix as invalid rather than unavailable', () => {
+    const fixes = [
+      [Number.NaN, 0],
+      [0, Number.NaN],
+      [Number.POSITIVE_INFINITY, 0],
+      [0, Number.NEGATIVE_INFINITY],
+    ] as const;
+    for (const [latitude, longitude] of fixes) {
+      expect(() => resolveDeviceLocation(latitude, longitude)).toThrow(RangeError);
+    }
+    expect(locationFailureKey('invalid', false)).toBe('current.locationInvalid');
+    expect(locationFailureKey('invalid', false)).not.toBe(locationFailureKey('unavailable', false));
   });
 
   it('uses an Android-specific denial message that names the default place and recovery', () => {
@@ -41,6 +61,20 @@ describe('localised location notices', () => {
       expect(dictionary['current.locationRetry'].length).toBeGreaterThan(0);
     }
     expect(en['current.locationDeniedAndroid']).toContain('Android Settings');
+  });
+
+  it('explains an invalid fix in every locale without quoting coordinates', async () => {
+    const en = (await import('@/locales/en')).default;
+    const fr = (await import('@/locales/fr')).default;
+    const es = (await import('@/locales/es')).default;
+    for (const dictionary of [en, fr, es]) {
+      const message = dictionary['current.locationInvalid'];
+      expect(message).toContain('{place}');
+      expect(message).not.toContain('latitude');
+      expect(message).not.toContain('longitude');
+      expect(message).not.toContain('NaN');
+    }
+    expect(en['current.locationInvalid']).toContain('invalid');
   });
 
   it('never asks for high-accuracy or fine location', async () => {

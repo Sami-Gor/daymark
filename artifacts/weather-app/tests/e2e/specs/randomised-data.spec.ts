@@ -226,5 +226,8 @@ test.describe('randomised and boundary weather data', () => {
 
     await search.search('broken');
     await expect(search.status).toContainText('Location search is unavailable right now.');
+    await dashboard.expectCity('London');
+    await dashboard.expectTemperature('20°C');
+    await expect(dashboard.errorPanel).toHaveCount(0);
   });
 });
