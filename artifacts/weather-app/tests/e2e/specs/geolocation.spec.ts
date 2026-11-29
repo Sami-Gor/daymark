@@ -1,7 +1,8 @@
+import { type Page } from '@playwright/test';
 import { expect, test } from '../support/fixtures';
 import { ApiMocks } from '../support/mocks';
 import { RequestLog } from '../support/network';
-import { PARIS_SEARCH } from '../support/test-data';
+import { CANONICAL_FORECAST, PARIS_SEARCH } from '../support/test-data';
 
 /*
  * Device location: the deferred/timed/error geolocation flows and the two
@@ -13,6 +14,78 @@ import { PARIS_SEARCH } from '../support/test-data';
  * the canonical mocks with `new ApiMocks(page)`; request assertions use a
  * RequestLog attached to that page.
  */
+
+type HeldForecast = {
+  release: () => void;
+  seen: Promise<void>;
+  fulfilled: Promise<void>;
+};
+
+/**
+ * Holds the forecast for the grid-rounded device fix (51.5, -0.125) until the
+ * test releases it. Other forecasts, including the initial London load and a
+ * later search, fall through to the default fixtures.
+ */
+async function holdDeviceLocationForecast(page: Page): Promise<HeldForecast> {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = (): void => resolve();
+  });
+  let markSeen!: () => void;
+  const seen = new Promise<void>((resolve) => {
+    markSeen = (): void => resolve();
+  });
+  let markFulfilled!: () => void;
+  const fulfilled = new Promise<void>((resolve) => {
+    markFulfilled = (): void => resolve();
+  });
+  await page.route('**/api.open-meteo.com/**', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.get('latitude') !== '51.5' || url.searchParams.has('models')) {
+      await route.fallback();
+      return;
+    }
+    markSeen();
+    await held;
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(CANONICAL_FORECAST),
+    });
+    markFulfilled();
+  });
+  return { release, seen, fulfilled };
+}
+
+async function hideApp(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      value: 'hidden',
+    });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+}
+
+type UnusableFix = 'nan' | 'infinity' | 'out-of-range';
+
+/** Resolves the deferred fix inside the page so NaN and Infinity survive. */
+async function resolveUnusableFix(page: Page, kind: UnusableFix): Promise<void> {
+  await page.evaluate((which: UnusableFix) => {
+    const state = (window as unknown as {
+      __geo: { pending: Array<{ success: (position: unknown) => void }> };
+    }).__geo;
+    const latitude = which === 'nan'
+      ? Number.NaN
+      : which === 'infinity'
+        ? Number.POSITIVE_INFINITY
+        : 100;
+    const longitude = which === 'infinity' ? Number.NEGATIVE_INFINITY : 0;
+    for (const entry of state.pending.splice(0)) {
+      entry.success({ coords: { latitude, longitude } });
+    }
+  }, kind);
+}
 
 test.describe('geolocation flow', () => {
   test('a search made while geolocation is pending is not overwritten by the older location result', async ({ api, dashboard, geo, page, search }) => {
@@ -181,6 +254,103 @@ test.describe('geolocation flow', () => {
       await expect(dashboard.locationNotice).toBeVisible();
       await expect(dashboard.heroLocationButton).toHaveText('Use my location');
     }
+  });
+
+  test('a non-finite fix shows the invalid notice and never sends coordinates', async ({ dashboard, geo, page, requests }) => {
+    await geo.defer();
+    await dashboard.goto('/');
+    await dashboard.expectReady();
+
+    for (const kind of ['nan', 'infinity', 'out-of-range'] as const) {
+      requests.clear();
+      await dashboard.requestDeviceLocation();
+      await expect(dashboard.heroLocationButton).toHaveText('Finding you…');
+      await resolveUnusableFix(page, kind);
+      await expect(dashboard.locationNotice).toContainText('invalid');
+      await expect(dashboard.locationNoticeRetry).toBeVisible();
+      await expect(dashboard.heroLocationButton).toHaveText('Use my location');
+      await dashboard.expectCity('London');
+      await dashboard.expectTemperature('20°C');
+      const weatherRequests = requests.weatherApi();
+      expect(
+        weatherRequests.filter((url) => !url.includes('models=ukmo_seamless')),
+        'an invalid fix must not reach Open-Meteo',
+      ).toEqual([]);
+      for (const url of weatherRequests) {
+        expect(url).not.toContain('NaN');
+        expect(url).not.toContain('Infinity');
+        expect(url).not.toContain('latitude=100');
+      }
+    }
+  });
+
+  test('a fix that arrives after backgrounding is ignored', async ({ dashboard, geo, page, requests }) => {
+    await geo.defer();
+    await dashboard.goto('/');
+    await dashboard.expectCity('London');
+    await dashboard.expectTemperature('20°C');
+
+    requests.clear();
+    await dashboard.requestDeviceLocation();
+    await hideApp(page);
+    await expect(dashboard.heroLocationButton).toHaveText('Use my location');
+
+    await geo.resolve(51.5074567, -0.12789012);
+    // The ignored fix has no completion signal. 500 ms covers the mocked
+    // forecast round-trip; a regression would render "Your location" here.
+    await page.waitForTimeout(500);
+    await dashboard.expectCity('London');
+    await dashboard.expectTemperature('20°C');
+    await expect(dashboard.locationNotice).toHaveCount(0);
+    expect(requests.forecast().some((url) => new URL(url).searchParams.get('latitude') === '51.5')).toBe(false);
+  });
+
+  test('backgrounding drops an in-flight location weather result', async ({ dashboard, geo, page }) => {
+    await geo.defer();
+    await dashboard.goto('/');
+    await dashboard.expectCity('London');
+    await expect(dashboard.refreshIndicator).toHaveCount(0);
+
+    const held = await holdDeviceLocationForecast(page);
+    await dashboard.requestDeviceLocation();
+    await geo.resolve(51.5074567, -0.12789012);
+    await held.seen;
+    await expect(dashboard.refreshIndicator).toBeVisible();
+
+    await hideApp(page);
+    await expect(dashboard.heroLocationButton).toHaveText('Use my location');
+    await expect(dashboard.refreshIndicator).toBeVisible();
+
+    held.release();
+    await expect(dashboard.refreshIndicator).toHaveCount(0);
+    await dashboard.expectCity('London');
+    await dashboard.expectTemperature('20°C');
+    await expect(dashboard.locationNotice).toHaveCount(0);
+  });
+
+  test('a search selection supersedes an in-flight location weather result', async ({ api, dashboard, geo, page, search }) => {
+    await api.geocoding(PARIS_SEARCH);
+    await geo.defer();
+    await dashboard.goto('/');
+    await dashboard.expectCity('London');
+
+    const held = await holdDeviceLocationForecast(page);
+    await dashboard.requestDeviceLocation();
+    await geo.resolve(51.5074567, -0.12789012);
+    await held.seen;
+    await expect(dashboard.refreshIndicator).toBeVisible();
+
+    await search.search('paris');
+    await search.selectOption(0);
+    await dashboard.expectCity('Paris');
+
+    held.release();
+    await held.fulfilled;
+    await page.evaluate(() => new Promise<void>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    }));
+    await dashboard.expectCity('Paris');
+    await expect(dashboard.refreshIndicator).toHaveCount(0);
   });
 
   // Browser-permission tests: the app must use the browser's real geolocation

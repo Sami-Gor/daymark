@@ -98,7 +98,9 @@ test.describe('offline locality naming', () => {
     await dashboard.requestDeviceLocation();
     await geo.resolve(UXBRIDGE.latitude, UXBRIDGE.longitude);
     await dashboard.expectCity('Your location');
-    await expect(dashboard.currentTemperature).toBeVisible();
+    await dashboard.expectTemperature('20°C');
+    await expect(dashboard.errorPanel).toHaveCount(0);
+    await expect(dashboard.refreshError).toHaveCount(0);
   });
 
   test('suppresses LOW-confidence labels', async ({ api, dashboard, geo, page }) => {

@@ -33,6 +33,7 @@ const es: Record<TranslationKey, string> = {
   'current.forecastReady': 'Pronóstico listo',
   'current.locationTitle': 'Ubicación no disponible',
   'current.locationUnsupported': 'Este navegador no ofrece servicios de ubicación.',
+  'current.locationInvalid': 'La ubicación recibida no es válida. Daymark muestra {place}. Inténtalo de nuevo o busca un lugar.',
   'current.locationDenied': 'No pudimos acceder a tu ubicación. Daymark muestra {place}. Permite el acceso a la ubicación para este sitio e inténtalo de nuevo.',
   'current.locationDeniedAndroid': 'No se permitió el acceso a la ubicación. Daymark muestra {place}. Para usar tu zona, permite la ubicación aproximada para Daymark en Ajustes de Android y toca Reintentar.',
   'current.locationRetry': 'Reintentar',
