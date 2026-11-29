@@ -28,7 +28,8 @@ additional QA, not a requirement to repeat it.
 
 Package: `io.github.sami_gor.daymark` · released V1: versionCode `1` /
 versionName `1.0.0`, minSdk `24`, targetSdk `36` · shipped V2.1.0: versionCode
-`3` / versionName `2.1.0`, minSdk `29`, targetSdk `36`
+`3` / versionName `2.1.0`, minSdk `29`, targetSdk `36` · prepared 2.2.0 (not yet
+uploaded): versionCode `4` / versionName `2.2.0`, minSdk `29`, targetSdk `36`
 Origin: `https://daymark-weather.pages.dev` (Cloudflare Pages)
 Architecture: React/Vite → Capacitor Android (`artifacts/weather-app/android`;
 the repo-root `android/` is the frozen TWA rollback/history project)
@@ -37,11 +38,12 @@ First submitted artifact: `app-release.aab` — SHA-256
 96,463,981 bytes.
 
 **Document scope.** This checklist covers the **released v1.0.0** build that may
-still be installed and **shipped V2.1.0** (versionCode 3). V2 changes the
+still be installed, **shipped V2.1.0** (versionCode 3), and the prepared
+**2.2.0** source (versionCode 4 / versionName 2.2.0). V2 changes the
 location permission, coordinate precision and Android speech path, so its
 answers differ for location and voice input. Those differences are stated
-inline. This tree also includes the temperature-unit preference and the
-home-screen widget, which were not in the versionCode 3 Play artifact. Until
+inline. The temperature-unit preference and the home-screen widget were not in
+the versionCode 3 Play artifact; they are included in versionCode 4. Until
 V2 fully replaces V1, the final global Data safety declaration must describe
 both currently distributed practices, plus the on-device widget snapshot.
 
