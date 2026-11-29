@@ -1,4 +1,4 @@
-import { AlertTriangle } from 'lucide-react';
+import { TriangleExclamationPoint } from 'lucide-react';
 
 import { useLocale } from '@/hooks/use-locale';
 import type { TranslationKey } from '@/lib/i18n';
@@ -22,7 +22,7 @@ export function WeatherError({ code, onRetry }: { code: WeatherErrorCode; onRetr
   const { t } = useLocale();
   return (
     <div className="error-panel" role="alert" data-testid="status-weather-error">
-      <AlertTriangle size={25} strokeWidth={1.7} />
+      <TriangleExclamationPoint size={25} strokeWidth={1.7} />
       <h1>{t('error.title')}</h1>
       <p>{t(WEATHER_ERROR_KEYS[code])} {t('error.suffix')}</p>
       <button className="retry-button" onClick={onRetry} data-testid="button-retry-weather">{t('error.retry')}</button>

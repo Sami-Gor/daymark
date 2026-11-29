@@ -49,7 +49,7 @@ catalog:
   class-variance-authority: ^0.7.1
   clsx: ^2.1.1
   framer-motion: ^12.23.24
-  lucide-react: ^0.545.0
+  lucide-react: ^1.73.0
   # react and react-dom must be the exact same version.
   react: 19.3.1
   react-dom: 19.3.1
