@@ -8,7 +8,7 @@ on:
       candidate_sha:
         description: Full 40-character candidate SHA (approved Daymark 2.2.0 candidate)
         required: true
-        default: 135c49e4507b2278c222ed3432e6610f6dc86e99
+        default: 4524ab575084895e8e6312b74a714c8ba2658385
         type: string
 
 permissions:
@@ -23,7 +23,7 @@ env:
   # Approved Daymark 2.2.0 candidate (main at the 2.2.0 metadata commit).
   # Move this value, the workflow_dispatch default, and the verify-job summary
   # SHA together. Jobs check out this SHA; they do not verify later main commits.
-  APPROVED_CANDIDATE_SHA: 135c49e4507b2278c222ed3432e6610f6dc86e99
+  APPROVED_CANDIDATE_SHA: 4524ab575084895e8e6312b74a714c8ba2658385
 
 jobs:
   preflight:
@@ -560,5 +560,5 @@ jobs:
               fail=1
             fi
           done
-          { echo "## Exact-SHA verification aggregate"; echo "- candidate: 135c49e4507b2278c222ed3432e6610f6dc86e99"; echo "- all gates: $([ "$fail" -eq 0 ] && echo PASS || echo FAIL)"; } >> "$GITHUB_STEP_SUMMARY"
+          { echo "## Exact-SHA verification aggregate"; echo "- candidate: 4524ab575084895e8e6312b74a714c8ba2658385"; echo "- all gates: $([ "$fail" -eq 0 ] && echo PASS || echo FAIL)"; } >> "$GITHUB_STEP_SUMMARY"
           test "$fail" -eq 0
