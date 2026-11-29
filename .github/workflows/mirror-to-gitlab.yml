@@ -2,6 +2,7 @@ name: Mirror to GitLab
 
 on:
   push:
+  delete:
   workflow_dispatch:
   schedule:
     - cron: "17 * * * *"
@@ -9,9 +10,15 @@ on:
 permissions:
   contents: read
 
+# One serialised mirror group for push, delete and full-sync runs.
+# queue: max keeps up to 100 pending runs (FIFO) instead of the default single
+# pending slot, where each newer pending run cancels the older one. The queue
+# is finite: once 100 runs are pending, further runs are cancelled. It must
+# never be combined with cancel-in-progress: true.
 concurrency:
   group: gitlab-mirror
   cancel-in-progress: false
+  queue: max
 
 jobs:
   mirror:
@@ -36,15 +43,22 @@ jobs:
             "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
             repo.git
 
-      - name: Mirror push event or full synchronisation
+      - name: Mirror push event, delete event or full synchronisation
         env:
+          GH_TOKEN: ${{ github.token }}
           REF_DELETED: ${{ github.event.deleted }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          # delete event only: the deleted ref's short name and its type
+          # (branch or tag). GITHUB_REF is the default branch for a delete
+          # event and must never be used to identify the deleted ref.
+          DELETED_REF: ${{ github.event.ref }}
+          DELETED_REF_TYPE: ${{ github.event.ref_type }}
         run: |
           set -euo pipefail
           cd repo.git
 
           DEST="https://oauth2:${GITLAB_TOKEN}@gitlab.com/Sami-Gor/${REPO_NAME}.git"
+          SRC="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           BATCH_SIZE="${BATCH_SIZE-40}"
           MAX_ATTEMPTS="${MAX_ATTEMPTS:-4}"
           RETRY_BASE_DELAY_SECONDS="${RETRY_BASE_DELAY_SECONDS:-15}"
@@ -59,7 +73,7 @@ jobs:
           fi
 
           redact() {
-            printf '%s\n' "$1" | sed -E 's#oauth2:[^@/[:space:]]+@#oauth2:***@#g'
+            printf '%s\n' "$1" | sed -E 's#(oauth2|x-access-token):[^@/[:space:]]+@#\1:***@#g'
           }
 
           summary() {
@@ -210,35 +224,198 @@ jobs:
             done
           }
 
-          if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
+          # exact_ref_lookup <url> <full-ref>: read-only `git ls-remote` for one
+          # exact ref. Prints the object ID when present. Returns 0 present,
+          # 1 absent, 2 query failed (redacted output already printed). Only an
+          # exact ref-name match counts; prefix or suffix matches are ignored.
+          exact_ref_lookup() {
+            local url="$1" ref="$2" out rc oid
+            set +e
+            out=$(git ls-remote "$url" "$ref" 2>&1)
+            rc=$?
+            set -e
+            if [ "$rc" -ne 0 ]; then
+              redact "$out" >&2
+              return 2
+            fi
+            oid=$(printf '%s\n' "$out" | awk -v ref="$ref" '$2 == ref { print $1; exit }')
+            if [ -n "$oid" ]; then
+              printf '%s\n' "$oid"
+              return 0
+            fi
+            return 1
+          }
+
+          # valid_full_ref <full-ref> <prefix>: git check-ref-format plus a
+          # refusal of names that start with "-" (git branch refuses those
+          # too). Exact names only: no normalisation, no wildcards.
+          valid_full_ref() {
+            local ref="$1" prefix="$2"
+            case "$ref" in "$prefix"*) ;; *) return 1 ;; esac
+            case "${ref#"$prefix"}" in ''|-*) return 1 ;; esac
+            git check-ref-format "$ref" >/dev/null 2>&1
+          }
+
+          # guarded_branch_delete <label> <full-ref>: shared by the delete event
+          # and the push deleted=true fallback. The ref must already be a
+          # validated refs/heads/<name>. Exits the step; never returns.
+          guarded_branch_delete() {
+            local label="$1" ref="$2" src_oid dest_oid rc push_rc fetched_oid
+            local branch="${ref#refs/heads/}"
+            case "$ref" in
+              refs/heads/dependabot/*)
+                summary "- ${label}: \`${ref}\` is a Dependabot branch; GitLab copy left unchanged"
+                exit 0
+                ;;
+            esac
+            if [ -z "${DEFAULT_BRANCH:-}" ]; then
+              summary "- ${label}: default branch unknown; refused to delete \`${ref}\`"
+              echo "::error::default branch is unknown; refusing to delete ${ref} on GitLab"
+              exit 1
+            fi
+            if [ "$ref" = "refs/heads/${DEFAULT_BRANCH}" ]; then
+              summary "- ${label}: refused to delete the default branch \`${ref}\` on GitLab"
+              echo "::error::refusing to delete the default branch on GitLab"
+              exit 1
+            fi
+
+            # Stale-event guard: the live GitHub state decides. Fail closed when
+            # it cannot be established.
+            set +e
+            src_oid=$(exact_ref_lookup "$SRC" "$ref")
+            rc=$?
+            set -e
+            if [ "$rc" -eq 2 ]; then
+              summary "- ${label}: GitHub source check failed for \`${ref}\`; GitLab left unchanged"
+              echo "::error::GitHub source check failed for ${ref}; refusing to delete on GitLab"
+              exit 1
+            fi
+            if [ "$rc" -eq 0 ]; then
+              echo "${ref} exists on GitHub at ${src_oid}; deletion event is stale"
+              set +e
+              fetch_out=$(git fetch --no-tags "$SRC" "+${ref}:${ref}" 2>&1)
+              rc=$?
+              set -e
+              if [ "$rc" -ne 0 ]; then
+                redact "$fetch_out"
+                summary "- ${label}: stale deletion event for \`${ref}\`; fetching the current GitHub tip failed; GitLab left unchanged"
+                echo "::error::could not fetch current GitHub tip of ${ref}"
+                exit 1
+              fi
+              fetched_oid=$(git rev-parse --verify "${ref}^{commit}")
+              batch_number=$((batch_number + 1))
+              push_rc=0
+              push_batch "stale delete superseded" update "$ref" || push_rc=$?
+              set +e
+              dest_oid=$(exact_ref_lookup "$DEST" "$ref")
+              rc=$?
+              set -e
+              if [ "$push_rc" -ne 0 ] || [ "$rc" -ne 0 ] || [ "$dest_oid" != "$fetched_oid" ]; then
+                summary "- ${label}: stale deletion event for \`${ref}\`; publishing current GitHub tip \`${fetched_oid}\` failed verification (GitLab: \`${dest_oid:-absent or unknown}\`)"
+                echo "::error::stale deletion event for ${ref}: GitLab does not match the current GitHub tip"
+                exit 1
+              fi
+              summary "- ${label}: stale deletion event superseded by current branch state; \`${ref}\` exists on GitHub and GitLab now matches \`${fetched_oid}\`; nothing deleted"
+              exit 0
+            fi
+
+            set +e
+            dest_oid=$(exact_ref_lookup "$DEST" "$ref")
+            rc=$?
+            set -e
+            if [ "$rc" -eq 2 ]; then
+              summary "- ${label}: GitLab listing failed before deleting \`${ref}\`; nothing deleted"
+              echo "::error::destination listing failed before deleting ${ref}"
+              exit 1
+            fi
+            if [ "$rc" -eq 1 ]; then
+              summary "- ${label}: \`${ref}\` deleted on GitHub; already absent on GitLab; no deletion issued"
+              exit 0
+            fi
+
+            echo "Deleting ${ref} (${dest_oid}) on GitLab"
+            batch_number=$((batch_number + 1))
+            push_rc=0
+            push_batch "branch deletion" delete "$ref" || push_rc=$?
+
+            set +e
+            dest_oid=$(exact_ref_lookup "$DEST" "$ref")
+            rc=$?
+            set -e
+            if [ "$rc" -eq 2 ]; then
+              summary "- ${label}: post-delete verification query failed for \`${ref}\`"
+              echo "::error::post-delete verification query failed for ${ref}"
+              exit 1
+            fi
+            if [ "$rc" -eq 0 ]; then
+              summary "- ${label}: \`${ref}\` still present on GitLab after deletion (\`${dest_oid}\`)"
+              echo "::error::${ref} still present on GitLab after deletion"
+              exit 1
+            fi
+            if [ "$push_rc" -ne 0 ]; then
+              summary "- ${label}: GitLab deletion push for \`${ref}\` failed (exit ${push_rc}); ref is now absent but the push did not succeed"
+              echo "::error::GitLab deletion push failed for ${ref}"
+              exit 1
+            fi
+            summary "- ${label}: \`${branch}\` deleted on GitLab and verified absent"
+            exit 0
+          }
+
+          handle_delete_event() {
+            summary "### Delete event"
+            # Validate before printing: an untrusted ref is never echoed raw.
+            if [ -z "${DELETED_REF:-}" ]; then
+              summary "- Delete event: missing ref name; nothing done"
+              echo "::error::delete event has no ref name; refusing to act"
+              exit 1
+            fi
+            if [ -z "${DELETED_REF_TYPE:-}" ]; then
+              summary "- Delete event: missing ref_type; nothing done"
+              echo "::error::delete event has no ref_type; refusing to act"
+              exit 1
+            fi
+            case "$DELETED_REF_TYPE" in
+              branch|tag) ;;
+              *)
+                summary "- Delete event: unexpected ref_type; nothing done"
+                echo "::error::delete event has an unexpected ref_type; refusing to act"
+                exit 1
+                ;;
+            esac
+            local full_ref prefix
+            if [ "$DELETED_REF_TYPE" = "tag" ]; then
+              prefix="refs/tags/"
+            else
+              prefix="refs/heads/"
+            fi
+            full_ref="${prefix}${DELETED_REF}"
+            if ! valid_full_ref "$full_ref" "$prefix"; then
+              summary "- Delete event: ${DELETED_REF_TYPE} name failed git check-ref-format; nothing done"
+              echo "::error::delete event ref name is not a valid Git ref; refusing to act"
+              exit 1
+            fi
+            if [ "$DELETED_REF_TYPE" = "tag" ]; then
+              echo "Tag deletion event received for ${full_ref}; tag deletion is intentionally not mirrored."
+              summary "- Tag deletion event received; tag deletion is intentionally not mirrored. (\`${full_ref}\`; GitLab unchanged)"
+              exit 0
+            fi
+            guarded_branch_delete "Delete event" "$full_ref"
+            # Defensive: guarded_branch_delete always exits.
+            # shellcheck disable=SC2317
+            exit 1
+          }
+
+          case "${GITHUB_EVENT_NAME}" in
+            push)
             if [ "${REF_DELETED:-false}" = "true" ]; then
               case "${GITHUB_REF}" in
-                refs/heads/dependabot/*)
-                  summary "- Push event for ${GITHUB_REF}: deleted Dependabot ref; GitLab copy left unchanged"
-                  exit 0
-                  ;;
-                "refs/heads/${DEFAULT_BRANCH}")
-                  summary "- Push event for ${GITHUB_REF}: refused to delete the default branch on GitLab"
-                  echo "::error::refusing to delete the default branch on GitLab"
-                  exit 1
-                  ;;
                 refs/heads/*)
-                  set +e
-                  remote_output=$(git ls-remote "$DEST" "${GITHUB_REF}" 2>&1)
-                  remote_rc=$?
-                  set -e
-                  remote_redacted=$(redact "$remote_output")
-                  if [ "$remote_rc" -ne 0 ]; then
-                    echo "$remote_redacted"
-                    echo "::error::destination listing failed before deleting ${GITHUB_REF}"
+                  if ! valid_full_ref "${GITHUB_REF}" "refs/heads/"; then
+                    summary "- Push event: deleted branch name failed git check-ref-format; nothing done"
+                    echo "::error::push event ref is not a valid Git ref; refusing to delete"
                     exit 1
                   fi
-                  if ! printf '%s\n' "$remote_output" | awk -v ref="${GITHUB_REF}" '$2 == ref { found = 1 } END { exit found ? 0 : 1 }'; then
-                    summary "- Push event for ${GITHUB_REF}: deleted on GitHub; already absent on GitLab"
-                    exit 0
-                  fi
-                  batch_number=1
-                  push_batch "deleted ref" delete "${GITHUB_REF}" || true
+                  guarded_branch_delete "Push event (deleted ref)" "${GITHUB_REF}"
                   ;;
                 *)
                   summary "- Push event for ${GITHUB_REF}: deleted ref is not a branch; GitLab left unchanged"
@@ -261,7 +438,15 @@ jobs:
               echo "::error::push event ref failed to mirror"
               exit 1
             fi
-          else
+            ;;
+            delete)
+            # Never falls through to the full sync below; handle_delete_event
+            # always exits, and this exit is a defensive backstop.
+            handle_delete_event
+            # shellcheck disable=SC2317
+            exit 1
+            ;;
+            schedule|workflow_dispatch)
             source_refs=()
             source_oids=()
             source_file=$(mktemp)
@@ -362,13 +547,63 @@ jobs:
               done
             fi
 
+            # Destination-only report: informational, never deletes or moves
+            # anything. Compared against the complete GitHub inventory from the
+            # job-start clone (Dependabot branches included).
+            declare -A gh_all=()
+            declare -A gl_peeled=()
+            while IFS=' ' read -r ref oid; do
+              [ -n "$ref" ] && gh_all["$ref"]=1
+            done < <(git for-each-ref --format='%(refname) %(objectname)' refs/heads refs/tags)
+            while read -r oid ref; do
+              case "$ref" in
+                refs/tags/*'^{}') gl_peeled["${ref%'^{}'}"]="$oid" ;;
+              esac
+            done < <(printf '%s\n' "$remote_output" | awk 'NF == 2 { print $1 " " $2 }')
+            only_branches=(); only_dependabot=(); only_tags=()
+            for j in "${!dest_refs[@]}"; do
+              ref=${dest_refs[$j]}
+              [ -z "${gh_all[$ref]:-}" ] || continue
+              case "$ref" in
+                refs/heads/dependabot/*) only_dependabot+=("$j") ;;
+                refs/heads/*) only_branches+=("$j") ;;
+                refs/tags/*) only_tags+=("$j") ;;
+              esac
+            done
+            report_only() {
+              local j ref peeled
+              for j in "$@"; do
+                ref=${dest_refs[$j]}
+                peeled=${gl_peeled[$ref]:-}
+                if [ -n "$peeled" ]; then
+                  summary "  - \`${ref}\` \`${dest_oids[$j]}\` (annotated tag; peeled \`${peeled}\`)"
+                else
+                  summary "  - \`${ref}\` \`${dest_oids[$j]}\`"
+                fi
+              done
+            }
+            summary "### Destination-only refs (informational; nothing deleted)"
+            summary "- GitLab-only ordinary branches: ${#only_branches[@]}"
+            if (( ${#only_branches[@]} > 0 )); then report_only "${only_branches[@]}"; fi
+            summary "- GitLab-only Dependabot branches (legacy, excluded from publication): ${#only_dependabot[@]}"
+            if (( ${#only_dependabot[@]} > 0 )); then report_only "${only_dependabot[@]}"; fi
+            summary "- GitLab-only tags (retained under tag policy): ${#only_tags[@]}"
+            if (( ${#only_tags[@]} > 0 )); then report_only "${only_tags[@]}"; fi
+            echo "Destination-only refs: branches=${#only_branches[@]} dependabot=${#only_dependabot[@]} tags=${#only_tags[@]} (reported, not deleted)"
+
             summary "### Final verification"
             summary "- Intended: ${#source_refs[@]}; verified: ${verified_count}; missing: ${missing_count}; mismatched: ${mismatched_count}; retry events: ${retry_events}"
             if (( missing_count > 0 || mismatched_count > 0 )); then
               echo "::error::full sync verification failed: missing=${missing_count} mismatched=${mismatched_count}"
               exit 1
             fi
-          fi
+            ;;
+            *)
+            summary "- Unexpected event \`${GITHUB_EVENT_NAME}\`; nothing mirrored"
+            echo "::error::unexpected event ${GITHUB_EVENT_NAME}; refusing to mirror"
+            exit 1
+            ;;
+          esac
           summary "Retry events: ${retry_events}"
 
       - name: Verify default branch
@@ -382,9 +617,16 @@ jobs:
           DEST="https://oauth2:${GITLAB_TOKEN}@gitlab.com/Sami-Gor/${REPO_NAME}.git"
 
           redact() {
-            printf '%s\n' "$1" | sed -E 's#oauth2:[^@/[:space:]]+@#oauth2:***@#g'
+            printf '%s\n' "$1" | sed -E 's#(oauth2|x-access-token):[^@/[:space:]]+@#\1:***@#g'
           }
 
+          if [ "${GITHUB_EVENT_NAME}" = "delete" ]; then
+            # GITHUB_REF is the default branch for a delete event, not the
+            # deleted ref, and a delete event is not a push to main.
+            echo "Default-branch verification not applicable to delete events (GITHUB_REF is the default branch, not the deleted ref)"
+            echo "- Default-branch verification: not applicable to delete events" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${REF_DELETED:-false}" = "true" ]; then
             echo "Default-branch verification skipped: deleted ref"
             echo "- Default-branch verification: skipped for deleted ref" >> "$GITHUB_STEP_SUMMARY"

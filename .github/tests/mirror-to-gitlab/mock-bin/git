@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Test-only git wrapper used by run-tests.sh. It records every invocation and
+# injects failures selected by flag files in $MOCK_DIR; otherwise it execs the
+# real git. URLs are rewritten to local bare repos by GIT_CONFIG_GLOBAL, so
+# nothing here ever reaches the network.
+set -u
+REAL_GIT="${MOCK_REAL_GIT:?}"
+MOCK_DIR="${MOCK_DIR:?}"
+printf '%s\0' "$@" >> "$MOCK_DIR/git-argv.bin"
+printf '\n' >> "$MOCK_DIR/git-argv.bin"
+{ printf 'git'; printf ' [%s]' "$@"; printf '\n'; } >> "$MOCK_DIR/git-calls.log"
+
+sub="${1:-}"
+args="$*"
+is_gitlab=0; is_github=0
+case "$args" in *gitlab.com*) is_gitlab=1 ;; esac
+case "$args" in *github.com*) is_github=1 ;; esac
+
+fail_with_url() {
+  # Mimic a transport failure whose message contains the credential-bearing
+  # URL, so the tests prove the workflow redacts it.
+  local url=""
+  local a
+  for a in "$@"; do case "$a" in https://*) url="$a" ;; esac; done
+  echo "fatal: unable to access '${url}': Failed to connect (mock injected failure)" >&2
+  exit 128
+}
+
+if [ "$sub" = "ls-remote" ]; then
+  if (( is_github )) && [ -e "$MOCK_DIR/fail-ls-remote-github" ]; then fail_with_url "$@"; fi
+  if (( is_gitlab )) && [ -e "$MOCK_DIR/fail-ls-remote-gitlab" ]; then fail_with_url "$@"; fi
+  if (( is_gitlab )) && [ -e "$MOCK_DIR/fail-ls-remote-gitlab-after-push" ] && [ -e "$MOCK_DIR/state-pushed" ]; then fail_with_url "$@"; fi
+fi
+if [ "$sub" = "push" ] && (( is_gitlab )); then
+  touch "$MOCK_DIR/state-pushed"
+  if [ -e "$MOCK_DIR/push-fake-success" ]; then
+    # Claim success for every refspec without changing the destination.
+    last=""
+    for a in "$@"; do last="$a"; done
+    echo "To https://gitlab.com/Sami-Gor/daymark.git"
+    printf -- '-\t%s\t[deleted]\n' "$last"
+    echo "Done"
+    exit 0
+  fi
+  if [ -e "$MOCK_DIR/push-error-after-apply" ]; then
+    # Apply the push for real, then report a transport error (the ref is
+    # gone but git exits non-zero, e.g. a dropped connection after apply).
+    "$REAL_GIT" "$@" >/dev/null 2>&1
+    echo "error: RPC failed; connection reset after apply (mock injected failure)" >&2
+    exit 1
+  fi
+fi
+exec "$REAL_GIT" "$@"
