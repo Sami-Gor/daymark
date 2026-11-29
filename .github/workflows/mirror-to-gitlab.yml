@@ -83,17 +83,36 @@ jobs:
             done
           }
 
+          # mode=update publishes refs. Branch refspecs are forced
+          # (+refs/heads/...) so a rebased GitHub branch replaces the GitLab
+          # ref. Tags stay fast-forward only. mode=delete removes one ref.
           push_batch() {
             local label="$1"
-            shift
+            local mode="$2"
+            shift 2
             local refs=("$@")
             local refspecs=()
             local ref attempt rc output redacted line
-            local new_count updated_count uptodate_count rejected_count unclassified_count
+            local new_count updated_count forced_count deleted_count uptodate_count rejected_count unclassified_count
             local -a rejected_refs=()
             local -a unclassified_refs=()
+            case "$mode" in
+              update|delete) ;;
+              *) echo "::error::unknown push mode: $mode"; return 1 ;;
+            esac
+            if (( ${#refs[@]} == 0 )); then
+              echo "::error::push_batch received no refs"
+              return 1
+            fi
             for ref in "${refs[@]}"; do
-              refspecs+=("${ref}:${ref}")
+              if [ "$mode" = "delete" ]; then
+                refspecs+=(":${ref}")
+              else
+                case "$ref" in
+                  refs/heads/*) refspecs+=("+${ref}:${ref}") ;;
+                  *) refspecs+=("${ref}:${ref}") ;;
+                esac
+              fi
             done
 
             attempt=1
@@ -105,24 +124,28 @@ jobs:
               redacted=$(redact "$output")
 
               if [ "$rc" -eq 0 ]; then
-                new_count=0; updated_count=0; uptodate_count=0; rejected_count=0; unclassified_count=0
+                new_count=0; updated_count=0; forced_count=0; deleted_count=0; uptodate_count=0; rejected_count=0; unclassified_count=0
                 rejected_refs=(); unclassified_refs=()
                 while IFS= read -r line; do
                   [ -n "$line" ] || continue
-                  local flag="${line:0:1}" rest="${line:1}" refspec
+                  local flag="${line:0:1}" rest="${line:1}" refspec src dst
                   case "$rest" in $'\t'*) ;; *) continue ;; esac
                   refspec=${rest#$'\t'}
                   refspec=${refspec%%$'\t'*}
-                  ref=${refspec%%:*}
+                  src=${refspec%%:*}
+                  dst=${refspec#*:}
+                  if [ -n "$src" ]; then ref=$src; else ref=$dst; fi
                   case "$flag" in
                     '*') new_count=$((new_count + 1)) ;;
                     ' ') updated_count=$((updated_count + 1)) ;;
+                    '+') forced_count=$((forced_count + 1)) ;;
+                    '-') deleted_count=$((deleted_count + 1)) ;;
                     '=') uptodate_count=$((uptodate_count + 1)) ;;
                     '!') rejected_count=$((rejected_count + 1)); rejected_refs+=("$ref") ;;
                     *) unclassified_count=$((unclassified_count + 1)); unclassified_refs+=("$ref") ;;
                   esac
                 done < <(printf '%s\n' "$redacted")
-                summary "- Batch ${batch_number} (${label}): intended ${#refs[@]}; new ${new_count}; updated ${updated_count}; up-to-date ${uptodate_count}; rejected ${rejected_count}; unclassified ${unclassified_count}; retries $((attempt - 1)); final success"
+                summary "- Batch ${batch_number} (${label}): intended ${#refs[@]}; new ${new_count}; updated ${updated_count}; forced ${forced_count}; deleted ${deleted_count}; up-to-date ${uptodate_count}; rejected ${rejected_count}; unclassified ${unclassified_count}; retries $((attempt - 1)); final success"
                 if (( rejected_count > 0 )); then mark_problem "${rejected_refs[@]}"; fi
                 if (( unclassified_count > 0 )); then mark_problem "${unclassified_refs[@]}"; fi
                 return 0
@@ -150,18 +173,22 @@ jobs:
                 return 2
               fi
 
-              new_count=0; updated_count=0; uptodate_count=0; rejected_count=0; unclassified_count=0
+              new_count=0; updated_count=0; forced_count=0; deleted_count=0; uptodate_count=0; rejected_count=0; unclassified_count=0
               rejected_refs=(); unclassified_refs=()
               while IFS= read -r line; do
                 [ -n "$line" ] || continue
-                local flag="${line:0:1}" rest="${line:1}" refspec
+                local flag="${line:0:1}" rest="${line:1}" refspec src dst
                 case "$rest" in $'\t'*) ;; *) continue ;; esac
                 refspec=${rest#$'\t'}
                 refspec=${refspec%%$'\t'*}
-                ref=${refspec%%:*}
+                src=${refspec%%:*}
+                dst=${refspec#*:}
+                if [ -n "$src" ]; then ref=$src; else ref=$dst; fi
                 case "$flag" in
                   '*') new_count=$((new_count + 1)) ;;
                   ' ') updated_count=$((updated_count + 1)) ;;
+                  '+') forced_count=$((forced_count + 1)) ;;
+                  '-') deleted_count=$((deleted_count + 1)) ;;
                   '=') uptodate_count=$((uptodate_count + 1)) ;;
                   '!') rejected_count=$((rejected_count + 1)); rejected_refs+=("$ref") ;;
                   *) unclassified_count=$((unclassified_count + 1)); unclassified_refs+=("$ref") ;;
@@ -178,24 +205,56 @@ jobs:
                 if (( unclassified_count > 0 )); then for ref in "${unclassified_refs[@]}"; do failed_refs+=("$ref"); done; fi
               fi
               echo "$redacted"
-              summary "- Batch ${batch_number} (${label}): intended ${#refs[@]}; new ${new_count}; updated ${updated_count}; up-to-date ${uptodate_count}; rejected ${rejected_count}; unclassified ${unclassified_count}; retries $((attempt - 1)); final failed"
+              summary "- Batch ${batch_number} (${label}): intended ${#refs[@]}; new ${new_count}; updated ${updated_count}; forced ${forced_count}; deleted ${deleted_count}; up-to-date ${uptodate_count}; rejected ${rejected_count}; unclassified ${unclassified_count}; retries $((attempt - 1)); final failed"
               return 1
             done
           }
 
           if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
             if [ "${REF_DELETED:-false}" = "true" ]; then
-              summary "- Push event for ${GITHUB_REF}: deleted ref; no GitLab deletion performed and verification skipped"
-              exit 0
+              case "${GITHUB_REF}" in
+                refs/heads/dependabot/*)
+                  summary "- Push event for ${GITHUB_REF}: deleted Dependabot ref; GitLab copy left unchanged"
+                  exit 0
+                  ;;
+                "refs/heads/${DEFAULT_BRANCH}")
+                  summary "- Push event for ${GITHUB_REF}: refused to delete the default branch on GitLab"
+                  echo "::error::refusing to delete the default branch on GitLab"
+                  exit 1
+                  ;;
+                refs/heads/*)
+                  set +e
+                  remote_output=$(git ls-remote "$DEST" "${GITHUB_REF}" 2>&1)
+                  remote_rc=$?
+                  set -e
+                  remote_redacted=$(redact "$remote_output")
+                  if [ "$remote_rc" -ne 0 ]; then
+                    echo "$remote_redacted"
+                    echo "::error::destination listing failed before deleting ${GITHUB_REF}"
+                    exit 1
+                  fi
+                  if ! printf '%s\n' "$remote_output" | awk -v ref="${GITHUB_REF}" '$2 == ref { found = 1 } END { exit found ? 0 : 1 }'; then
+                    summary "- Push event for ${GITHUB_REF}: deleted on GitHub; already absent on GitLab"
+                    exit 0
+                  fi
+                  batch_number=1
+                  push_batch "deleted ref" delete "${GITHUB_REF}" || true
+                  ;;
+                *)
+                  summary "- Push event for ${GITHUB_REF}: deleted ref is not a branch; GitLab left unchanged"
+                  exit 0
+                  ;;
+              esac
+            else
+              case "${GITHUB_REF}" in
+                refs/heads/dependabot/*)
+                  summary "- Push event for ${GITHUB_REF}: automated Dependabot ref skipped"
+                  exit 0
+                  ;;
+              esac
+              batch_number=1
+              push_batch "push event" update "${GITHUB_REF}" || true
             fi
-            case "${GITHUB_REF}" in
-              refs/heads/dependabot/*)
-                summary "- Push event for ${GITHUB_REF}: automated Dependabot ref skipped"
-                exit 0
-                ;;
-            esac
-            batch_number=1
-            push_batch "push event" "${GITHUB_REF}" || true
             if (( ${#failed_refs[@]} > 0 )); then
               summary "### Push-event failure"
               printf -- '- `%s`\n' "${failed_refs[@]}" >> "$GITHUB_STEP_SUMMARY"
@@ -234,7 +293,7 @@ jobs:
             while (( offset < ${#source_refs[@]} )); do
               batch_number=$((batch_number + 1))
               batch=("${source_refs[@]:offset:BATCH_SIZE}")
-              push_batch "full sync" "${batch[@]}" || true
+              push_batch "full sync" update "${batch[@]}" || true
               offset=$((offset + BATCH_SIZE))
             done
 
