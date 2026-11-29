@@ -355,9 +355,9 @@ Notes:
 - Bluetooth/headphone routing relies on default AudioTrack routing; untested.
 
 **v2 candidate:** French/Spanish narration is unavailable and is planned for
-V2.2. The UI shows an explicit unavailable message; the SystemSpeech plugin is
-not registered, so there is no Android system-TTS, network-voice or browser
-fallback.
+a future version. The UI shows an explicit unavailable message; the
+SystemSpeech plugin is not registered, so there is no Android system-TTS,
+network-voice or browser fallback.
 
 **Core narration already tested on a physical device:** playback, Stop,
 restart without overlap, and basic lifecycle handling passed (§18).

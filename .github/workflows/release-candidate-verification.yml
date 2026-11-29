@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       candidate_sha:
-        description: Full 40-character candidate SHA (approved Daymark 2.1.0 candidate)
+        description: Full 40-character candidate SHA (approved Daymark 2.2.0 candidate)
         required: true
-        default: 8a28892fec6903b765882a8ee5bf470ce6f0200b
+        default: 135c49e4507b2278c222ed3432e6610f6dc86e99
         type: string
 
 permissions:
@@ -20,7 +20,10 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  APPROVED_CANDIDATE_SHA: 8a28892fec6903b765882a8ee5bf470ce6f0200b
+  # Approved Daymark 2.2.0 candidate (main at the 2.2.0 metadata commit).
+  # Move this value, the workflow_dispatch default, and the verify-job summary
+  # SHA together. Jobs check out this SHA; they do not verify later main commits.
+  APPROVED_CANDIDATE_SHA: 135c49e4507b2278c222ed3432e6610f6dc86e99
 
 jobs:
   preflight:
@@ -557,5 +560,5 @@ jobs:
               fail=1
             fi
           done
-          { echo "## Exact-SHA verification aggregate"; echo "- candidate: 8a28892fec6903b765882a8ee5bf470ce6f0200b"; echo "- all gates: $([ "$fail" -eq 0 ] && echo PASS || echo FAIL)"; } >> "$GITHUB_STEP_SUMMARY"
+          { echo "## Exact-SHA verification aggregate"; echo "- candidate: 135c49e4507b2278c222ed3432e6610f6dc86e99"; echo "- all gates: $([ "$fail" -eq 0 ] && echo PASS || echo FAIL)"; } >> "$GITHUB_STEP_SUMMARY"
           test "$fail" -eq 0

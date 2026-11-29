@@ -3,7 +3,7 @@
  *
  * V2 narration is Android-only:
  * - English uses the bundled Kokoro engine when it is available.
- * - French and Spanish narration is not available in V2 and is planned for V2.2.
+ * - French and Spanish narration is not available in V2 and is planned for a future version.
  * - The web/PWA demo has no narration or speech-synthesis path.
  *
  * Returning `unavailable` is intentional: callers must surface an explicit

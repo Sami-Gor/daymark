@@ -1,14 +1,15 @@
 import { PrivacyPolicyLayout } from '@/pages/privacy-layout';
 
 /*
- * English privacy policy for Daymark V1 (1.0.0, closed testing) and V2
- * (2.0.0, production).
+ * English privacy policy for Daymark V1 (1.0.0, closed testing) and the
+ * current V2 production app (2.2.0, and later production releases that keep
+ * these practices).
  *
  * This page is the source for the web/PWA and Android policy. It deliberately
  * separates Daymark-controlled processing from direct Open-Meteo requests and
  * web-host request metadata, distinguishes the deployed V1 website demo from
- * the Android V2 on-device path, and does not present V2.2 plans as current
- * capabilities.
+ * the Android V2 on-device path, and does not present French or Spanish
+ * narration as a current capability.
  */
 
 export default function Privacy() {
@@ -39,10 +40,11 @@ export default function Privacy() {
 
       <h2>V2 and V1 transition</h2>
       <p>
-        This policy covers Daymark V2 (version 2.0.0), which is currently in production, and
-        Daymark V1 (version 1.0.0), which remains in closed testing and may also remain installed on
-        a device. Both versions use the Daymark name and package, but they do not behave identically.
-        Existing V1 installations will not be deliberately disabled.
+        This policy covers the Daymark V2 production app (currently version 2.2.0, and later
+        production releases that keep the practices described here) and Daymark V1 (version 1.0.0),
+        which remains in closed testing and may also remain installed on a device. Both versions use
+        the Daymark name and package, but they do not behave identically. Existing V1 installations
+        will not be deliberately disabled.
       </p>
       <p>
         Daymark V1&rsquo;s Android build requested precise location as well as approximate location,
@@ -146,8 +148,8 @@ export default function Privacy() {
       <p>
         English narration is generated on your device by the bundled Kokoro model. Daymark does not
         store narration text. French and Spanish narration is not available in V2 and is planned for
-        V2.2; Daymark shows an unavailable message and does not fall back to Android system TTS, a
-        network voice, or browser speech synthesis.
+        a future version; Daymark shows an unavailable message and does not fall back to Android
+        system TTS, a network voice, or browser speech synthesis.
       </p>
 
       <h2>Information stored on your device</h2>

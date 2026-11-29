@@ -1,8 +1,9 @@
 import { PrivacyPolicyLayout } from '@/pages/privacy-layout';
 
 /*
- * Spanish privacy policy for Daymark V1 (1.0.0, closed testing) and V2
- * (2.0.0, production). Meaning-for-meaning translation of the English policy:
+ * Spanish privacy policy for Daymark V1 (1.0.0, closed testing) and the
+ * current V2 production app (2.2.0, and later production releases that keep
+ * these practices). Meaning-for-meaning translation of the English policy:
  * the deployed V1 website demo has browser voice controls; Android V2 has
  * on-device Parakeet input and local English Kokoro narration; French/Spanish
  * narration is unavailable in V2.
@@ -37,10 +38,11 @@ export default function PrivacyEs() {
 
       <h2>Transición V2 / V1</h2>
       <p>
-        Esta política cubre Daymark V2 (versión 2.0.0), actualmente en producción, y Daymark V1
-        (versión 1.0.0), que sigue en pruebas cerradas y también puede seguir instalada en un
-        dispositivo. Ambas versiones usan el nombre y el paquete Daymark, pero no se comportan de forma
-        idéntica. Las instalaciones V1 existentes no se desactivarán deliberadamente.
+        Esta política cubre la aplicación Daymark V2 en producción (actualmente la versión 2.2.0, y
+        las versiones de producción posteriores que conserven las prácticas descritas aquí) y
+        Daymark V1 (versión 1.0.0), que sigue en pruebas cerradas y también puede seguir instalada en
+        un dispositivo. Ambas versiones usan el nombre y el paquete Daymark, pero no se comportan de
+        forma idéntica. Las instalaciones V1 existentes no se desactivarán deliberadamente.
       </p>
       <p>
         La versión Android de Daymark V1 solicitaba ubicación precisa además de la aproximada, usaba
@@ -146,8 +148,8 @@ export default function PrivacyEs() {
       <p>
         La narración en inglés se genera en tu dispositivo con el modelo Kokoro integrado. Daymark no
         almacena el texto de la narración. La narración en francés y español no está disponible en V2 y
-        está prevista para V2.2; Daymark muestra un mensaje de indisponibilidad y no recurre a la
-        síntesis de voz Android, a una voz de red ni a la síntesis del navegador.
+        está prevista para una versión futura; Daymark muestra un mensaje de indisponibilidad y no
+        recurre a la síntesis de voz Android, a una voz de red ni a la síntesis del navegador.
       </p>
 
       <h2>Información almacenada en tu dispositivo</h2>
