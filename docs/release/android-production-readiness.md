@@ -323,7 +323,7 @@ made that the extended soak was completed; it is not a blanket release gate.
 | Microphone audio | User gesture | No | Depending on platform speech service (possibly Google) | OS/browser speech service | Outside app control |
 | Recognition transcript | Speech service | No | No (in-memory only) | — | No |
 | TTS narration text | Intent layer | No | Android English: no, local Kokoro; web: browser speech synthesis; Android French/Spanish: native Android system TTS. Remote processing depends on the selected voice/provider | Browser speech service (web) or Android system TTS (French/Spanish) | Daymark does not retain it; provider-side processing/retention depends on service |
-| Preferences | App | `localStorage` (`daymark.locale`) | No | — | Until cleared |
+| Preferences | App | `localStorage` (`daymark.locale`, `daymark.unit`) | No | — | Until cleared |
 | Widget forecast | Forecast the app already loaded | One on-device snapshot (place name, unit, display values; no coordinates) while a widget is placed; per-widget statistic choices | No. The widget does not call Open-Meteo or request location | — | Replaced on the next successful in-app load; deleted when every widget is removed or app storage is cleared |
 | Analytics | none | — | — | — | — |
 | Crash reports | none in-app | — | — | — | — |

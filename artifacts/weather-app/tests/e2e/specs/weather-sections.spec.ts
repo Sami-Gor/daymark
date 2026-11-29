@@ -32,7 +32,7 @@ test.describe('weather details (humidity and dew point)', () => {
     // Vertical comfort scale: every band label plus a live marker at the value.
     const scale = sections.dewScale;
     await expect(scale).toBeVisible();
-    await expect(scale).toHaveAttribute('aria-label', 'Dew point scale, currently 12° (Comfortable)');
+    await expect(scale).toHaveAttribute('aria-label', 'Dew point scale, currently 12 degrees Celsius (Comfortable)');
     for (const band of ['Dry', 'Comfortable', 'Slightly humid', 'Humid', 'Very humid', 'Muggy']) {
       await expect(scale.getByText(band, { exact: true })).toHaveCount(1);
     }

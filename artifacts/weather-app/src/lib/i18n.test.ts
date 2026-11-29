@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_LOCALE,
+  LOCALES,
   LOCALE_STORAGE_KEY,
   SPEECH_LANGS,
   detectLocale,
@@ -71,6 +72,21 @@ describe('language persistence', () => {
 });
 
 describe('translation and formatting', () => {
+  it('keeps localized unit button names label-in-name', () => {
+    const expected = {
+      en: { celsius: '°C, Temperature unit: Celsius', fahrenheit: '°F, Temperature unit: Fahrenheit' },
+      fr: { celsius: '°C, unité de température : Celsius', fahrenheit: '°F, unité de température : Fahrenheit' },
+      es: { celsius: '°C, unidad de temperatura: Celsius', fahrenheit: '°F, unidad de temperatura: Fahrenheit' },
+    } as const;
+
+    for (const locale of LOCALES) {
+      expect(translate(locale, 'topbar.unitCelsius')).toBe(expected[locale].celsius);
+      expect(translate(locale, 'topbar.unitFahrenheit')).toBe(expected[locale].fahrenheit);
+      expect(expected[locale].celsius.startsWith('°C, ')).toBe(true);
+      expect(expected[locale].fahrenheit.startsWith('°F, ')).toBe(true);
+    }
+  });
+
   it('interpolates parameters and keeps unknown placeholders', () => {
     expect(translate('fr', 'search.searching')).toBe('Recherche…');
     expect(translate('es', 'search.noResults')).toBe('No se encontraron lugares');
@@ -123,9 +139,19 @@ describe('localized intent output', () => {
     const spanish = getCurrentConditions(WEATHER, { locale: 'es', locationName: 'Madrid' });
     expect(french.intent).toBe('daymark.current');
     expect(french.spokenText).toContain('Il fait');
+    expect(french.spokenText).toContain('18 degrés Celsius');
+    expect(french.spokenText).toContain('17 degrés Celsius');
     expect(french.spokenText).toContain('Paris');
     expect(spanish.spokenText).toContain('Hace');
+    expect(spanish.spokenText).toContain('18 grados Celsius');
+    expect(spanish.spokenText).toContain('17 grados Celsius');
     expect(spanish.spokenText).toContain('Madrid');
+    const frenchF = getCurrentConditions(WEATHER, { locale: 'fr', unit: 'fahrenheit', locationName: 'Paris' });
+    const spanishF = getCurrentConditions(WEATHER, { locale: 'es', unit: 'fahrenheit', locationName: 'Madrid' });
+    expect(frenchF.spokenText).toContain('65 degrés Fahrenheit');
+    expect(frenchF.spokenText).toContain('63 degrés Fahrenheit');
+    expect(spanishF.spokenText).toContain('65 grados Fahrenheit');
+    expect(spanishF.spokenText).toContain('63 grados Fahrenheit');
   });
 
   it('localizes the UV and alert intents', () => {

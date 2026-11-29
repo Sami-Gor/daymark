@@ -7,8 +7,9 @@ import es from '@/locales/es';
  * plain `translate()` function with no framework dependency. The React binding
  * lives in hooks/use-locale.tsx.
  *
- * The only thing persisted is the language code (`daymark.locale`), which is a
- * non-sensitive display preference — never location, queries or identity.
+ * The web/PWA persists two non-sensitive display preferences: the language code
+ * (`daymark.locale`) and the temperature unit (`daymark.unit`, see
+ * lib/unit-preference.ts). Location, queries and identity are never stored.
  */
 
 export type Locale = 'en' | 'fr' | 'es';

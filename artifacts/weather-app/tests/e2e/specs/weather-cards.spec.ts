@@ -13,7 +13,7 @@ test.describe('live weather cards', () => {
     await dashboard.open();
 
     await expect(sections.temperatureDots).toHaveCount(5);
-    expect(await sections.hourlyTemperatures()).toEqual(['20°', '21°', '21°', '21°', '20°']);
+    expect(await sections.hourlyTemperatures()).toEqual(['20°C', '21°C', '21°C', '21°C', '20°C']);
     expect(await sections.hourlyTimes()).toEqual(['Now', '1 PM', '2 PM', '3 PM', '4 PM']);
 
     await expect(sections.rainPoints).toHaveCount(5);

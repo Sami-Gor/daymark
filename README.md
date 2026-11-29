@@ -92,7 +92,7 @@ All weather logic lives in [`artifacts/weather-app/src/lib/weather.ts`](artifact
 
 - **Geolocation is never requested on load.** The app opens on a default location (London) and only touches the Geolocation API when you press *Use my location*
 - **Coordinates are rounded to 2 decimals (~1 km) before leaving your device**, then sent only to Open-Meteo endpoints
-- **No user history is persisted by Daymark** — the language preference (`daymark.locale`) is stored in localStorage. The web/PWA service worker caches app-shell files; app code separately caches the locality dataset in Cache Storage. The Android app loads its locality dataset from bundled assets. Daymark does not persist location history, search history, or transcripts. The web/PWA does not persist weather responses. On Android, while a home-screen widget is placed, the app keeps one on-device copy of the latest forecast it has already loaded (the place name and the values the widget draws, not coordinates) so the widget can show it offline. The widget does not request location and does not fetch weather itself.
+- **No user history is persisted by Daymark** — the language preference (`daymark.locale`) and the temperature-unit preference (`daymark.unit`, `C` or `F`) are stored in localStorage. The web/PWA service worker caches app-shell files; app code separately caches the locality dataset in Cache Storage. The Android app loads its locality dataset from bundled assets. Daymark does not persist location history, search history, or transcripts. The web/PWA does not persist weather responses. On Android, while a home-screen widget is placed, the app keeps one on-device copy of the latest forecast it has already loaded (the place name and the values the widget draws, not coordinates) so the widget can show it offline. The widget does not request location and does not fetch weather itself.
 - **Public privacy policy** — a full policy is part of the app at `/privacy` (English), `/fr/privacy` (French) and `/es/privacy` (Spanish); the footer links to the version matching the interface language. It documents the actual data flows, local-storage behavior and third-party services described above
 - **No analytics or third-party trackers** — weather and location-search requests go to Open-Meteo; optional voice input uses browser/platform speech recognition and may be processed remotely. Web narration uses browser speech synthesis, and Android French/Spanish narration uses system TTS; provider handling depends on the browser, device, settings and selected voice. Daymark does not store transcripts or narration text
 - Fonts are self-hosted; no CDN font requests
@@ -223,7 +223,6 @@ Further ideas are in exploration as Daymark continues to evolve.
 
 ## Known limitations
 
-- Unit preference (°C/°F) is not persisted across reloads (the language preference is)
 - The regional comparison uses the UKV model and is hidden where that model is not valid
 - Severe-weather risks are forecast-derived Daymark estimates, **not** official warnings
 - Voice input requires browser/platform speech-recognition support. Web narration uses browser speech synthesis; Android English narration uses bundled Kokoro, while French/Spanish use Android system TTS with matching voice data. Unsupported input controls may be hidden; unavailable Android narration is reported as an error.
