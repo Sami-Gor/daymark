@@ -83,17 +83,28 @@ jobs:
             done
           }
 
+          # Branches are force-updated so a GitHub rebase replaces the GitLab
+          # tip. GitLab still rejects a non-fast-forward of protected main
+          # while force push is disabled there; the check is ancestry, so a
+          # fast-forward of main keeps working. Tags are not forced.
+          refspec_for() {
+            case "$1" in
+              refs/heads/*) printf '+%s:%s' "$1" "$1" ;;
+              *) printf '%s:%s' "$1" "$1" ;;
+            esac
+          }
+
           push_batch() {
             local label="$1"
             shift
             local refs=("$@")
             local refspecs=()
             local ref attempt rc output redacted line
-            local new_count updated_count uptodate_count rejected_count unclassified_count
+            local new_count updated_count forced_count uptodate_count rejected_count unclassified_count
             local -a rejected_refs=()
             local -a unclassified_refs=()
             for ref in "${refs[@]}"; do
-              refspecs+=("${ref}:${ref}")
+              refspecs+=("$(refspec_for "$ref")")
             done
 
             attempt=1
@@ -105,7 +116,7 @@ jobs:
               redacted=$(redact "$output")
 
               if [ "$rc" -eq 0 ]; then
-                new_count=0; updated_count=0; uptodate_count=0; rejected_count=0; unclassified_count=0
+                new_count=0; updated_count=0; forced_count=0; uptodate_count=0; rejected_count=0; unclassified_count=0
                 rejected_refs=(); unclassified_refs=()
                 while IFS= read -r line; do
                   [ -n "$line" ] || continue
@@ -114,15 +125,17 @@ jobs:
                   refspec=${rest#$'\t'}
                   refspec=${refspec%%$'\t'*}
                   ref=${refspec%%:*}
+                  ref=${ref#+}
                   case "$flag" in
                     '*') new_count=$((new_count + 1)) ;;
+                    '+') forced_count=$((forced_count + 1)) ;;
                     ' ') updated_count=$((updated_count + 1)) ;;
                     '=') uptodate_count=$((uptodate_count + 1)) ;;
                     '!') rejected_count=$((rejected_count + 1)); rejected_refs+=("$ref") ;;
                     *) unclassified_count=$((unclassified_count + 1)); unclassified_refs+=("$ref") ;;
                   esac
                 done < <(printf '%s\n' "$redacted")
-                summary "- Batch ${batch_number} (${label}): intended ${#refs[@]}; new ${new_count}; updated ${updated_count}; up-to-date ${uptodate_count}; rejected ${rejected_count}; unclassified ${unclassified_count}; retries $((attempt - 1)); final success"
+                summary "- Batch ${batch_number} (${label}): intended ${#refs[@]}; new ${new_count}; forced ${forced_count}; updated ${updated_count}; up-to-date ${uptodate_count}; rejected ${rejected_count}; unclassified ${unclassified_count}; retries $((attempt - 1)); final success"
                 if (( rejected_count > 0 )); then mark_problem "${rejected_refs[@]}"; fi
                 if (( unclassified_count > 0 )); then mark_problem "${unclassified_refs[@]}"; fi
                 return 0
@@ -150,7 +163,7 @@ jobs:
                 return 2
               fi
 
-              new_count=0; updated_count=0; uptodate_count=0; rejected_count=0; unclassified_count=0
+              new_count=0; updated_count=0; forced_count=0; uptodate_count=0; rejected_count=0; unclassified_count=0
               rejected_refs=(); unclassified_refs=()
               while IFS= read -r line; do
                 [ -n "$line" ] || continue
@@ -159,8 +172,10 @@ jobs:
                 refspec=${rest#$'\t'}
                 refspec=${refspec%%$'\t'*}
                 ref=${refspec%%:*}
+                ref=${ref#+}
                 case "$flag" in
                   '*') new_count=$((new_count + 1)) ;;
+                  '+') forced_count=$((forced_count + 1)) ;;
                   ' ') updated_count=$((updated_count + 1)) ;;
                   '=') uptodate_count=$((uptodate_count + 1)) ;;
                   '!') rejected_count=$((rejected_count + 1)); rejected_refs+=("$ref") ;;
@@ -178,15 +193,79 @@ jobs:
                 if (( unclassified_count > 0 )); then for ref in "${unclassified_refs[@]}"; do failed_refs+=("$ref"); done; fi
               fi
               echo "$redacted"
-              summary "- Batch ${batch_number} (${label}): intended ${#refs[@]}; new ${new_count}; updated ${updated_count}; up-to-date ${uptodate_count}; rejected ${rejected_count}; unclassified ${unclassified_count}; retries $((attempt - 1)); final failed"
+              summary "- Batch ${batch_number} (${label}): intended ${#refs[@]}; new ${new_count}; forced ${forced_count}; updated ${updated_count}; up-to-date ${uptodate_count}; rejected ${rejected_count}; unclassified ${unclassified_count}; retries $((attempt - 1)); final failed"
+              return 1
+            done
+          }
+
+          # Delete one GitLab branch. A missing ref is success: git reports
+          # the deletion and exits 0. Output is redacted before it is printed.
+          delete_gitlab_branch() {
+            local ref="$1"
+            local attempt=1 rc output redacted delay jitter
+            while (( attempt <= MAX_ATTEMPTS )); do
+              set +e
+              output=$(git push --porcelain "$DEST" ":${ref}" 2>&1)
+              rc=$?
+              set -e
+              redacted=$(redact "$output")
+              if [ "$rc" -eq 0 ]; then
+                echo "$redacted"
+                summary "- Push event for ${ref}: deleted on GitLab"
+                return 0
+              fi
+              if is_rate_limit "$redacted"; then
+                retry_events=$((retry_events + 1))
+                if (( attempt < MAX_ATTEMPTS )); then
+                  delay=$(( RETRY_BASE_DELAY_SECONDS * (1 << (attempt - 1)) ))
+                  jitter=0
+                  if (( RETRY_JITTER_MAX_SECONDS > 0 )); then
+                    jitter=$(( RANDOM % (RETRY_JITTER_MAX_SECONDS + 1) ))
+                  fi
+                  echo "HTTP 429 rate limit deleting ${ref}; retry ${attempt}/${MAX_ATTEMPTS} after $((delay + jitter))s"
+                  summary "- Delete ${ref}: HTTP 429; retry ${attempt}/${MAX_ATTEMPTS} after $((delay + jitter))s"
+                  sleep $((delay + jitter))
+                  attempt=$((attempt + 1))
+                  continue
+                fi
+                echo "$redacted"
+                echo "::error::failed to delete ${ref} on GitLab after rate-limit retries"
+                summary "- Push event for ${ref}: GitLab deletion failed after HTTP 429 retries"
+                return 1
+              fi
+              echo "$redacted"
+              echo "::error::failed to delete ${ref} on GitLab"
+              summary "- Push event for ${ref}: GitLab deletion failed"
               return 1
             done
           }
 
           if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
             if [ "${REF_DELETED:-false}" = "true" ]; then
-              summary "- Push event for ${GITHUB_REF}: deleted ref; no GitLab deletion performed and verification skipped"
-              exit 0
+              # Never prune the whole destination. Only the branch GitHub just
+              # deleted is removed, and the default branch is never removed.
+              # Tag deletions and GitLab-only refs are left untouched.
+              if [ -z "${DEFAULT_BRANCH}" ]; then
+                echo "::error::default branch name is empty; refusing to delete ${GITHUB_REF}"
+                summary "- Push event for ${GITHUB_REF}: deletion refused because the default branch name is empty"
+                exit 1
+              fi
+              case "${GITHUB_REF}" in
+                "refs/heads/${DEFAULT_BRANCH}")
+                  echo "::error::refusing to delete the GitLab default branch ${DEFAULT_BRANCH}"
+                  summary "- Push event for ${GITHUB_REF}: default-branch deletion refused"
+                  exit 1
+                  ;;
+                refs/heads/*)
+                  delete_gitlab_branch "${GITHUB_REF}" || exit 1
+                  summary "Retry events: ${retry_events}"
+                  exit 0
+                  ;;
+                *)
+                  summary "- Push event for ${GITHUB_REF}: deleted non-branch ref; no GitLab deletion performed and verification skipped"
+                  exit 0
+                  ;;
+              esac
             fi
             case "${GITHUB_REF}" in
               refs/heads/dependabot/*)
