@@ -197,6 +197,15 @@ Engine selection (`src/lib/speech-engine.ts`):
 | Web/PWA/desktop | any | Web Speech API |
 | iOS | any | Web Speech API (native plugin is a future path) |
 
+## Home-screen widget
+
+The Capacitor app can place a native Android home-screen widget
+(`WeatherWidgetProvider` in `artifacts/weather-app/android`). It is resizable,
+configured per instance, and redrawn from one forecast snapshot the web layer
+already loaded through the existing Open-Meteo client. The widget does not
+request location and does not call Open-Meteo itself. See
+[`docs/release/android-widget.md`](../release/android-widget.md).
+
 ## Build and release
 
 ```bash

@@ -16,12 +16,14 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    def keystorePropertiesFile = rootProject.file('keystore.properties')
+    def keystoreProperties = new Properties()
+    if (keystorePropertiesFile.exists()) {
+        keystorePropertiesFile.withInputStream { keystoreProperties.load(it) }
+    }
     signingConfigs {
         release {
-            def keystorePropertiesFile = rootProject.file('keystore.properties')
             if (keystorePropertiesFile.exists()) {
-                def keystoreProperties = new Properties()
-                keystorePropertiesFile.withInputStream { keystoreProperties.load(it) }
                 storeFile rootProject.file(keystoreProperties['storeFile'])
                 storePassword keystoreProperties['storePassword']
                 keyAlias keystoreProperties['keyAlias']
@@ -33,7 +35,11 @@ android {
         release {
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            signingConfig signingConfigs.release
+            // The upload keystore is gitignored. Sign when it is present; otherwise
+            // assemble still produces an unsigned release APK for local builds.
+            if (keystorePropertiesFile.exists()) {
+                signingConfig signingConfigs.release
+            }
         }
     }
     androidResources {
@@ -58,12 +64,23 @@ dependencies {
     implementation project(':daymark-voice')
     implementation "androidx.webkit:webkit:$androidxWebkitVersion"
     testImplementation "junit:junit:$junitVersion"
+    // android.jar's org.json is a unit-test stub. The real parser must come
+    // first on the test classpath so widget snapshot tests can round-trip JSON.
+    testImplementation 'org.json:json:20240303'
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
     implementation project(':capacitor-cordova-android-plugins')
 }
 
 apply from: 'capacitor.build.gradle'
+
+tasks.withType(Test).configureEach {
+    doFirst {
+        def jsonFirst = classpath.files.findAll { it.name.startsWith('json-') }
+        def rest = classpath.files.findAll { !it.name.startsWith('json-') }
+        setClasspath(files(jsonFirst + rest))
+    }
+}
 
 try {
     def servicesJSON = file('google-services.json')
