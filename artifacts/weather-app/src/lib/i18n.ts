@@ -10,6 +10,8 @@ import es from '@/locales/es';
  * The web/PWA persists two non-sensitive display preferences: the language code
  * (`daymark.locale`) and the temperature unit (`daymark.unit`, see
  * lib/unit-preference.ts). Location, queries and identity are never stored.
+ * The Android voice module separately keeps a private microphone-requested flag
+ * in SharedPreferences (`daymark.permissions`), documented in the privacy policy.
  */
 
 export type Locale = 'en' | 'fr' | 'es';

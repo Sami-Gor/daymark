@@ -102,14 +102,25 @@ describe('negative weather API responses', () => {
     await expectCode(fetchWeather(PLACE), 'malformed');
   });
 
-  it('API-07b: the schema is deliberately lenient about omitted blocks and empty arrays', async () => {
-    // Documents actual behaviour: Open-Meteo may omit blocks (night-time UV,
-    // partial payloads) and the UI must tolerate it. Tightening this would be
-    // a deliberate schema change, not a test-driven patch.
-    mockFetch(() => json({ latitude: 51.51, longitude: -0.13, hourly: { time: [], temperature_2m: [] } }));
+  it('API-07b: omitted blocks are accepted when another block still has a measurement', async () => {
+    // Open-Meteo may omit blocks (night-time UV, partial payloads). A payload
+    // that still carries one real measurement stays usable.
+    mockFetch(() => json({
+      latitude: 51.51,
+      longitude: -0.13,
+      hourly: { time: ['2026-09-11T12:00'], temperature_2m: [18] },
+    }));
     const payload = await fetchWeather(PLACE);
-    expect(payload.hourly?.time).toEqual([]);
+    expect(payload.hourly?.temperature_2m).toEqual([18]);
     expect(payload.current).toBeUndefined();
+    expect(payload.daily).toBeUndefined();
+  });
+
+  it('API-07c: a payload with no current, hourly or daily measurement is rejected', async () => {
+    // Shipped in v2.1.0: empty blocks are structurally unusable, not a blank
+    // forecast the UI should render.
+    mockFetch(() => json({ latitude: 51.51, longitude: -0.13, hourly: { time: [], temperature_2m: [] } }));
+    await expectCode(fetchWeather(PLACE), 'malformed');
   });
 
   it('API-03: a network rejection surfaces as a friendly network error', async () => {
