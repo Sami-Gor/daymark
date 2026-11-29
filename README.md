@@ -90,7 +90,7 @@ All weather logic lives in [`artifacts/weather-app/src/lib/weather.ts`](artifact
 
 ## Privacy approach
 
-The behaviour below is the current tree: shipped Daymark 2.1.0 (on-device voice, coarse location, latitude-aware grid) together with the temperature-unit preference and the Android home-screen widget. The hardening notes are in [docs/release/version-2-privacy-hardening.md](docs/release/version-2-privacy-hardening.md).
+The behaviour below is the current tree, prepared as Daymark 2.2.0 (versionCode 4 / versionName 2.2.0): shipped 2.1.0 (on-device voice, coarse location, latitude-aware grid) together with the temperature-unit preference and the Android home-screen widget. The hardening notes are in [docs/release/version-2-privacy-hardening.md](docs/release/version-2-privacy-hardening.md).
 
 - **Geolocation is never requested on load.** The app opens on a default location (London) and only touches the Geolocation API when you press *Use my location*
 - **Device coordinates are rounded to a latitude-aware grid on the device before leaving it**, with a 0.025° minimum latitude step; longitude widens only where needed to keep the represented area at least 3 km². Coordinates are sent only to Open-Meteo endpoints. The installed Android app also requests approximate location only (`ACCESS_COARSE_LOCATION`; `ACCESS_FINE_LOCATION` is not declared); the web/PWA and Android paths use the same policy.
@@ -166,7 +166,7 @@ an approved mirror; an optional Hugging Face fallback is disabled by default
 and only runs with `PARAKEET_HF_FALLBACK=1` at a pinned revision. See
 [section 5.1 of the reproducible-build guide](docs/release/reproducible-build-guide.md#51-parakeet-model-retrieval-policy).
 
-Release: package `io.github.sami_gor.daymark` (shipped v2.1.0: versionCode 3 / versionName 2.1.0; the earlier Play upload was versionCode 1 / 1.0.0). See [docs/architecture/capacitor-migration.md](docs/architecture/capacitor-migration.md) for the architecture, plugin API and lifecycle details, and [docs/release/play-console-checklist.md](docs/release/play-console-checklist.md) for the Play release chain.
+Release: package `io.github.sami_gor.daymark` (prepared v2.2.0: versionCode 4 / versionName 2.2.0; shipped v2.1.0 was versionCode 3 / versionName 2.1.0; the earlier Play upload was versionCode 1 / 1.0.0). What's new since 2.1.0 is in [docs/release/changelog.md](docs/release/changelog.md). See [docs/architecture/capacitor-migration.md](docs/architecture/capacitor-migration.md) for the architecture, plugin API and lifecycle details, and [docs/release/play-console-checklist.md](docs/release/play-console-checklist.md) for the Play release chain.
 
 ## Testing
 

@@ -21,7 +21,10 @@ coordinate precision and the Android speech path. Those changes are called out
 inline and are specified in full in
 `docs/release/version-2-privacy-hardening.md`. v1.0.0 statements remain accurate
 for that older installed build. Where the two differ, both are stated. This
-tree also includes the temperature-unit preference and the home-screen widget.
+tree is prepared as 2.2.0 (versionCode 4 / versionName 2.2.0) and includes the
+temperature-unit preference and the home-screen widget, which were not in the
+versionCode 3 Play artifact. What's new is in
+[changelog.md](changelog.md).
 
 > **V2 update (27 October 2026):** the web/PWA demo has no voice features; the
 > Android app keeps on-device Parakeet input and English Kokoro narration;
