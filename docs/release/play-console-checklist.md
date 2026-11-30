@@ -27,9 +27,10 @@ Core physical-device testing is already complete; the wider matrix is optional
 additional QA, not a requirement to repeat it.
 
 Package: `io.github.sami_gor.daymark` · released V1: versionCode `1` /
-versionName `1.0.0`, minSdk `24`, targetSdk `36` · shipped V2.1.0: versionCode
-`3` / versionName `2.1.0`, minSdk `29`, targetSdk `36` · prepared 2.2.0 (not yet
-uploaded): versionCode `4` / versionName `2.2.0`, minSdk `29`, targetSdk `36`
+versionName `1.0.0`, minSdk `24`, targetSdk `36` · shipped v2.1.0: versionCode
+`3` / versionName `2.1.0`, minSdk `29`, targetSdk `36` · next planned release:
+**Daymark 2.5.0** (not uploaded); candidate versionCode `4` is provisional and
+must be checked against Play Console, minSdk `29`, targetSdk `36`
 Origin: `https://daymark-weather.pages.dev` (Cloudflare Pages)
 Architecture: React/Vite → Capacitor Android (`artifacts/weather-app/android`;
 the repo-root `android/` is the frozen TWA rollback/history project)
