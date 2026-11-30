@@ -304,7 +304,7 @@ adb shell am start -a android.intent.action.VIEW -d "https://daymark-weather.pag
 
 ## 9. Post-release housekeeping
 
-- [x] Reconcile Data safety for the home-screen widget before the widget build ships: the widget stores one latest forecast on the device and does not fetch weather or request location itself. The owner confirmed on 29 November 2026 that the Data safety answers are unchanged (see the widget row in §2). Publishing the matching privacy policy remains outstanding.
+- [x] Reconcile Data safety for the home-screen widget in the planned v2.5.0 scope: the widget stores one latest forecast on the device and does not fetch weather or request location itself. The owner confirmed on 29 November 2026 that the Data safety answers are unchanged (see the widget row in §2). Publishing the matching privacy policy remains outstanding.
 - [ ] Reconcile Data safety for the shipped location and voice-input behaviour.
       Correct the form if it does not match what the app transmits and what
       third-party providers retain. Follow the guidance in §2 and the official
