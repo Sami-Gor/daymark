@@ -90,7 +90,7 @@ All weather logic lives in [`artifacts/weather-app/src/lib/weather.ts`](artifact
 
 ## Privacy approach
 
-The behaviour below is the current tree, prepared as Daymark 2.2.0 (versionCode 4 / versionName 2.2.0): shipped 2.1.0 (on-device voice, coarse location, latitude-aware grid) together with the temperature-unit preference and the Android home-screen widget. The hardening notes are in [docs/release/version-2-privacy-hardening.md](docs/release/version-2-privacy-hardening.md).
+The behaviour below describes the current source tree and the planned **Daymark 2.5.0** Android release. The last shipped Android release is 2.1.0 (on-device voice, coarse location and latitude-aware grid). The current source also includes the remembered temperature-unit preference and native Android home-screen weather widget; these are intended for 2.5.0 and are not represented as shipped in 2.1.0. The v2.5.0 release remains planned and must pass its release gates before publication. The hardening notes are in [docs/release/version-2-privacy-hardening.md](docs/release/version-2-privacy-hardening.md).
 
 - **Geolocation is never requested on load.** The app opens on a default location (London) and only touches the Geolocation API when you press *Use my location*
 - **Device coordinates are rounded to a latitude-aware grid on the device before leaving it**, with a 0.025° minimum latitude step; longitude widens only where needed to keep the represented area at least 3 km². Coordinates are sent only to Open-Meteo endpoints. The installed Android app also requests approximate location only (`ACCESS_COARSE_LOCATION`; `ACCESS_FINE_LOCATION` is not declared); the web/PWA and Android paths use the same policy.
@@ -166,7 +166,7 @@ an approved mirror; an optional Hugging Face fallback is disabled by default
 and only runs with `PARAKEET_HF_FALLBACK=1` at a pinned revision. See
 [section 5.1 of the reproducible-build guide](docs/release/reproducible-build-guide.md#51-parakeet-model-retrieval-policy).
 
-Release: package `io.github.sami_gor.daymark` (prepared v2.2.0: versionCode 4 / versionName 2.2.0; shipped v2.1.0 was versionCode 3 / versionName 2.1.0; the earlier Play upload was versionCode 1 / 1.0.0). What's new since 2.1.0 is in [docs/release/changelog.md](docs/release/changelog.md). See [docs/architecture/capacitor-migration.md](docs/architecture/capacitor-migration.md) for the architecture, plugin API and lifecycle details, and [docs/release/play-console-checklist.md](docs/release/play-console-checklist.md) for the Play release chain.
+Release target: **Daymark 2.5.0** for package `io.github.sami_gor.daymark`. The last shipped Android release is v2.1.0 (versionCode 3); the next release is planned as v2.5.0. The candidate versionCode must be confirmed against Google Play Console before the release AAB is built or uploaded. What's planned since 2.1.0 is in [docs/release/changelog.md](docs/release/changelog.md). See [docs/architecture/capacitor-migration.md](docs/architecture/capacitor-migration.md) for the architecture, plugin API and lifecycle details, and [docs/release/play-console-checklist.md](docs/release/play-console-checklist.md) for the Play release chain.
 
 ## Testing
 
@@ -224,28 +224,22 @@ scripts/                  workspace tooling
 
 Daymark 2.0.0 has been released for Android. Get it on [Google Play](https://play.google.com/store/apps/details?id=io.github.sami_gor.daymark).
 
-**v2.1 — Coming soon**
+**v2.1.0 — Android release**
 
-Daymark 2.1 brings a smarter, more capable Ask Daymark experience.
+Daymark 2.1.0 is the latest published Android release. Its release notes are recorded in the [v2.1.0 GitHub release](https://github.com/Sami-Gor/daymark/releases/tag/v2.1.0).
 
-- **Smarter weather questions** — Ask about several conditions at once, including rain, temperature, wind, snow, fog, humidity and cloud cover.
-- **More complete answers** — Get responses that cover all parts of a multi-part question, rather than answering only the first part.
-- **Improved answer quality** — More natural, organised responses with repeated information removed.
-- **Clearer forecast information** — When requested weather data is unavailable, Daymark tells you instead of guessing.
-- **Expanded language understanding** — Improved recognition of weather-related questions in English, French and Spanish.
+**v2.5.0 — Next Android release (planned)**
 
-**v2.5 — Planned**
+The next Daymark Android release is explicitly **v2.5.0**. It includes the native Android home-screen weather widget as a named release feature, alongside the other approved changes since v2.1.0. The widget is part of the v2.5.0 scope, not a separate future release or an already-shipped v2.5 feature.
 
-Daymark 2.5 is planned to bring weather directly to your Android home screen with a new native weather widget.
+The v2.5.0 widget scope includes:
 
 - **At-a-glance weather** — See current weather conditions and your selected location without opening the app.
 - **Automatic widget updates** — The widget periodically refreshes its display using the latest forecast data already saved by Daymark.
 - **Offline awareness** — Retains the last successful forecast and indicates when the information may be out of date.
 - **Privacy-first design** — Uses Daymark's existing location and weather data. The widget does not independently request your location or make background weather requests.
 
-**v3.0 — On the horizon**
-
-Further ideas are in exploration as Daymark continues to evolve.
+Later roadmap ideas remain exploratory and are not a committed release target. No version after v2.5.0 is currently designated as the next release.
 
 ## Known limitations
 
