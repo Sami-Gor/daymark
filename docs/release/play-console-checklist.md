@@ -38,15 +38,17 @@ First submitted artifact: `app-release.aab` — SHA-256
 `309abe94f4c4f572fe1a478e5b517e76e17c1e49a2e45e9cb90d4571747b89b5`,
 96,463,981 bytes.
 
-**Document scope.** This checklist covers the **released v1.0.0** build that may
-still be installed, **shipped V2.1.0** (versionCode 3), and the prepared
-**2.2.0** source (versionCode 4 / versionName 2.2.0). V2 changes the
-location permission, coordinate precision and Android speech path, so its
-answers differ for location and voice input. Those differences are stated
-inline. The temperature-unit preference and the home-screen widget were not in
-the versionCode 3 Play artifact; they are included in versionCode 4. Until
-V2 fully replaces V1, the final global Data safety declaration must describe
-both currently distributed practices, plus the on-device widget snapshot.
+**Document scope.** This checklist records the **released v1.0.0** build,
+**shipped v2.1.0** (versionCode 3), and the next planned Android release,
+**Daymark 2.5.0**. The current source candidate uses versionCode 4 provisionally;
+confirm the next unused value in Play Console before building or uploading.
+The v2.5.0 scope explicitly includes the native home-screen weather widget and
+its on-device forecast snapshot. V2 changes the location permission,
+coordinate precision and Android speech path, so its answers differ for
+location and voice input. Those differences are stated inline. Until older
+versions are no longer distributed on relevant tracks, the final global Data
+safety declaration must describe the practices of all versions still
+available to users, including the widget snapshot where applicable.
 
 ## 0. Pre-flight (local)
 
