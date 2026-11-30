@@ -1,9 +1,25 @@
-# Daymark Android weather widget
+# Daymark Android weather widget — v2.5.0 release feature
+
+**Release assignment: Daymark 2.5.0.** The native Android home-screen weather
+widget is an explicit, named feature of the next planned Android release
+(v2.5.0). It is not being deferred to a later version, and this document does
+not claim that v2.5.0 has already shipped. Widget implementation and its
+freshness/staleness behaviour must pass the documented physical-device checks
+and the wider v2.5.0 release gates before publication.
 
 The home-screen widget is a native `AppWidgetProvider` in the Capacitor app
 (`artifacts/weather-app/android`). It is resizable and each placed widget keeps
 its own statistic selection. It draws the forecast Daymark has already loaded.
 It does not request location and it does not call Open-Meteo.
+
+## v2.5.0 widget behaviour and scope
+
+The v2.5.0 widget displays the latest forecast Daymark has already loaded and
+saved on-device. It does not independently request location or make background
+weather requests. The freshness refinement is part of the v2.5.0 acceptance
+scope: show the age of the saved forecast in relative terms and clearly mark
+stale information. The minimum-size layout and all supported launcher sizes
+still require physical-device verification.
 
 ## Conflict with draft PR #48
 
