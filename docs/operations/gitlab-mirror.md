@@ -57,18 +57,18 @@ which fails the run if any intended ref is then missing or different.
 ### Branch deleted on GitHub (`delete` event)
 
 A GitHub `delete` event identifies the deleted ref with the event payload's
-`ref` (the short name, for example `feature/x`) and `ref_type` (`branch` or
-`tag`). For a `delete` event, `GITHUB_REF` is the default branch, **not** the
-deleted branch, so the workflow never uses it to decide what to delete. The
-payload fields reach the shell only through environment variables
-(`DELETED_REF`, `DELETED_REF_TYPE`); they are never interpolated into the
-script.
+`ref` (the short name, for example `feature/x`) and `ref_type`
+(`branch` or `tag`). For a `delete` event, `GITHUB_REF` is the default
+branch, **not** the deleted branch, so the workflow never uses it to decide
+what to delete. The payload fields reach the shell only through environment
+variables (`DELETED_REF`, `DELETED_REF_TYPE`); they are never interpolated
+into the script.
 
 For a deleted branch the workflow:
 
 1. Fails without contacting GitLab if `ref` or `ref_type` is missing, if
-   `ref_type` is neither `branch` nor `tag`, or if `refs/heads/<ref>` fails
-   `git check-ref-format` (or starts with `-`).
+   `ref_type` is neither `branch` nor `tag`, or if `refs/heads/<ref>`
+   fails `git check-ref-format` (or starts with `-`).
 2. Leaves Dependabot branches (`dependabot/*`) alone, including any GitLab
    copy, and succeeds.
 3. Refuses to delete the default branch and fails the run. It also fails if
@@ -117,10 +117,20 @@ branch deletions in this repository, which is why the `delete` trigger exists.
   added, and other historical GitLab-only refs, stay on GitLab until someone
   removes them by hand.
 
-**Verification status:** delete-event propagation is covered by local mocked
-tests (`.github/tests/mirror-to-gitlab/run-tests.sh`). It has not yet been
-demonstrated by a controlled live test with a disposable branch, so treat it
-as unverified in production until that test has passed.
+**Live acceptance status: PASS (30 November 2026).** The controlled test used
+the disposable branch `acceptance/mirror-delete-20261130`, created from
+merge commit `e1cd0eb03ffdd386c61b2d65ec3e570675ceddcd` (PR #119). The
+initial push run [46437872096](https://github.com/Sami-Gor/daymark/actions/runs/46437872096)
+succeeded and the branch was confirmed on GitLab at the same SHA. The branch
+was then deleted on GitHub. The delete-event run
+[46437974077](https://github.com/Sami-Gor/daymark/actions/runs/46437974077)
+succeeded, logged the exact branch deletion, and passed its post-delete exact
+GitLab ref lookup. A before/after comparison of the complete ref snapshots
+(246 GitHub lines and 190 GitLab lines) found no other ref changes:
+the disposable branch was absent from both remotes, and `main` remained at
+`e1cd0eb` on both. The job summary page text was not separately captured;
+the workflow logs and successful post-delete lookup are the retained
+acceptance evidence.
 
 ## Full synchronisation
 
