@@ -1,5 +1,7 @@
 # Daymark Android weather widget
 
+> **Baseline note (2026-11-30):** V2.5/V3.0 status is governed by the single authoritative record [`DAYMARK-V25-V30-AUTHORITATIVE-BASELINE.md`](../../DAYMARK-V25-V30-AUTHORITATIVE-BASELINE.md). This document describes the coordinate-free widget as the preferred direction, subject to V2.5 verification. It is not a V2.5 release record or a V3.0 implementation specification.
+
 The home-screen widget is a native `AppWidgetProvider` in the Capacitor app
 (`artifacts/weather-app/android`). It is resizable and each placed widget keeps
 its own statistic selection. It draws the forecast Daymark has already loaded.
@@ -10,12 +12,12 @@ It does not request location and it does not call Open-Meteo.
 [PR #48](https://github.com/Sami-Gor/daymark/pull/48) specified a native
 Open-Meteo client and a network-constrained `JobScheduler` refresh every 30
 minutes, plus stored coordinates so that job could run after the app closed.
-The README's v2.5 promise is the opposite on that point: the widget refreshes
+The historical README v2.5 promise — now superseded by the authoritative baseline — was the opposite on that point: the widget refreshes
 its display from forecast data Daymark has already saved, keeps the last
 successful forecast with a staleness indicator, and does not independently
 request location or make background weather requests.
 
-This implementation follows the README. The layout, the twelve statistics, the
+This implementation follows the coordinate-free direction in this document. The layout, the twelve statistics, the
 per-instance configuration activity, and the tap-to-open behaviour come from
 that draft. The native HTTP client, the refresh job, `ACCESS_NETWORK_STATE`,
 `RECEIVE_BOOT_COMPLETED`, and stored coordinates do not.
