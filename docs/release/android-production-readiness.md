@@ -20,11 +20,14 @@ V2.1.0 (versionCode 3 / versionName 2.1.0) changes the location permission, the
 coordinate precision and the Android speech path. Those changes are called out
 inline and are specified in full in
 `docs/release/version-2-privacy-hardening.md`. v1.0.0 statements remain accurate
-for that older installed build. Where the two differ, both are stated. This
-tree is prepared as 2.2.0 (versionCode 4 / versionName 2.2.0) and includes the
-temperature-unit preference and the home-screen widget, which were not in the
-versionCode 3 Play artifact. What's new is in
-[changelog.md](changelog.md).
+for that older installed build. Where the two differ, both are stated. The current source tree is being prepared
+for the next planned Android release, **Daymark 2.5.0**. It includes the
+remembered temperature-unit preference and native home-screen weather widget,
+neither of which is in the shipped v2.1.0 (versionCode 3) Play artifact. The
+widget is an explicit v2.5.0 release feature, including freshness/staleness
+presentation; see [android-widget.md](android-widget.md). Candidate versionCode
+4 is provisional and must be confirmed against the live Play Console before
+the release AAB is built. Planned changes are in [changelog.md](changelog.md).
 
 > **V2 update (27 October 2026):** the web/PWA demo has no voice features; the
 > Android app keeps on-device Parakeet input and English Kokoro narration;
