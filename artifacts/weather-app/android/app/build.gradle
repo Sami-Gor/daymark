@@ -12,8 +12,10 @@ android {
         applicationId (project.findProperty("daymarkApplicationId") ?: "io.github.sami_gor.daymark")
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
+        // v2.5.0 is the next planned Android release. Confirm versionCode against
+        // the live Play Console before building/submitting the release AAB.
         versionCode 4
-        versionName "2.2.0"
+        versionName "2.5.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         // The shipped native stack is arm64-only: Kokoro JNI is arm64-only, and
         // the prebuilt sherpa AAR otherwise contributes armeabi-v7a/x86/x86_64
