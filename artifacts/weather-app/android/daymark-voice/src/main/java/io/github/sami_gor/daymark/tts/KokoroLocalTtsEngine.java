@@ -28,13 +28,14 @@ import io.github.sami_gor.daymark.voice.BuildConfig;
  * minimal Rust JNI bridge (libkokoro_jni.so) with ONNX Runtime statically
  * linked; nothing is downloaded at runtime.
  *
- * <p>English keeps the bm_fable voice and Misaki G2P, with the bundled
- * in-process espeak-ng OOV fallback and its compiled data assets (English G2P
- * ownership is separate). French and Spanish use the MIT-licensed
- * piper-plus-g2p 0.5.3 phonemiser and the ff_siwis/em_alex Kokoro voice packs;
- * their prephonemised path does not invoke espeak-ng. Both release and debug
- * builds compile {@code MULTILINGUAL_NARRATION = true} and materialise all
- * three voices; {@code false} remains an English-only rollback configuration.
+ * <p>English keeps the bm_fable voice and uses GPL-free loqui-g2p (MIT), a
+ * misaki-compatible lexicon pipeline with an embedded neural OOV model whose
+ * data is compiled into libkokoro_jni.so. No eSpeak source or data ships.
+ * French and Spanish use the MIT-licensed piper-plus-g2p 0.5.3 phonemiser and
+ * the ff_siwis/em_alex Kokoro voice packs; the engine is Kokoro, not Piper.
+ * Both release and debug builds compile {@code MULTILINGUAL_NARRATION = true}
+ * and materialise all three voices; {@code false} remains an English-only
+ * rollback configuration.
  */
 public final class KokoroLocalTtsEngine implements LocalTtsEngine {
 
@@ -130,9 +131,6 @@ public final class KokoroLocalTtsEngine implements LocalTtsEngine {
                     Log.i(TAG, "initialize: assets ready in " + (SystemClock.elapsedRealtime() - copyStart)
                             + "ms modelBytes=" + modelFile.length()
                             + " voices=" + String.join(",", voices));
-
-                    File espeakDataDir = EspeakDataAssets.directory(appContext.getFilesDir());
-                    copyEspeakDataIfNeeded(espeakDataDir);
 
                     long start = SystemClock.elapsedRealtime();
                     String error = nativeInit(
@@ -241,28 +239,6 @@ public final class KokoroLocalTtsEngine implements LocalTtsEngine {
         });
         workerThread.quitSafely();
         state = State.UNINITIALIZED;
-    }
-
-    /**
-     * Materialises the compiled English espeak-ng data tree. The native layer
-     * points PIPER_ESPEAKNG_DATA_DIRECTORY at filesDir and fails
-     * initialization if this data cannot be loaded.
-     */
-    private void copyEspeakDataIfNeeded(File dataDir) throws Exception {
-        long started = SystemClock.elapsedRealtime();
-        for (java.util.Map.Entry<String, EspeakDataAssets.PinnedAsset> entry
-                : EspeakDataAssets.files().entrySet()) {
-            String relativePath = entry.getKey();
-            EspeakDataAssets.PinnedAsset pin = entry.getValue();
-            copyAssetIfNeeded(
-                    EspeakDataAssets.ASSET_DIRECTORY + "/" + relativePath,
-                    new File(dataDir, relativePath),
-                    pin.bytes,
-                    pin.sha256);
-        }
-        Log.i(TAG, "initialize: espeak-ng-data ready in "
-                + (SystemClock.elapsedRealtime() - started) + "ms files="
-                + EspeakDataAssets.files().size());
     }
 
     /**

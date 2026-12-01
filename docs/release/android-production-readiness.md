@@ -508,15 +508,14 @@ OPTIONAL hardening:
 | `bm_fable.bin` voice | Apache-2.0 (per model repo) | asset | per-voice training provenance not documented upstream — unresolved, low risk |
 | ONNX Runtime 1.28.2 | MIT | linked | build-time download |
 | `ort`/`ort-sys` | MIT OR Apache-2.0 | compiled | |
-| Rust crates (tokio, jni, log, android_logger, bincode, fancy-regex, regex, futures, pin-project, ndarray, num2words, unicode-segmentation, misaki-rs, cmudict-fast, waken_snowball) | MIT/Apache-2.0/BSD-3 | compiled | permissive |
-| `language-tokenizer` 0.1.0 | **WTFPL-2.0** via `license-file` | compiled | previously flagged as missing license; the crate ships `LICENSE.md` (WTFPL v2), a permissive license — **cleared** |
-| espeak-ng 1.52.0.1 (via espeak-rs-sys 0.1.9 Daymark fork) | **GPL-3.0-or-later** | **included** | English OOV G2P fallback and compiled `espeak-ng-data`; full text in `licenses/GPL-3.0.txt` |
+| Rust crates (tokio, jni, log, android_logger, bincode, fancy-regex, regex, futures, pin-project, ndarray, serde, serde_json, unicode-normalization, libm, thiserror) | MIT/Apache-2.0 | compiled | permissive |
+| loqui-g2p 0.4.0 | **MIT** code; misaki lexicons/weights **Apache-2.0**; spaCy tokenizer rules MIT | compiled | English G2P; embedded data, no eSpeak source/crate/data. Attribution in `THIRD-PARTY-NOTICES.md` |
 | Capacitor core/cli/android/app | MIT | compiled | |
 | AndroidX/Google libraries | Apache-2.0 | compiled | |
 | Fonts (Fraunces, Plus Jakarta Sans, DM Mono) | SIL OFL-1.1 | asset | license files in `src/fonts` |
 | GeoNames locality dataset (`localities-v1.json`) | CC BY 4.0 | asset | credited in the privacy pages; attribution obligation |
 
-No copyleft obligations in the distributed binary. The residual licensing items
+No copyleft obligations in the distributed binary: the previous eSpeak NG GPL-3.0 dependency and its compiled data were removed in the V2.5 English G2P replacement. The residual licensing items
 are the undocumented per-voice training-data provenance of `bm_fable`
 (unresolved but low risk — official voice collection, Apache-2.0 declared) and
 the GeoNames attribution obligation.

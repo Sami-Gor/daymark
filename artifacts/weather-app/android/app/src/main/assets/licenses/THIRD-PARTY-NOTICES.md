@@ -34,14 +34,14 @@ assets is missing or has the wrong SHA-256.
 | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) runtime (Android AAR, patched by Daymark) | 1.13.8 + CVE-2026-108954 patch | **Apache-2.0** | V2 Android builds (release and debug POC) | **Modified by Daymark.** The redistributed AAR is `artifacts/weather-app/android/daymark-voice/libs/sherpa-onnx-1.13.8-daymark-cve-2026-108954.aar`, SHA-256 `5300c9133428525266470655d21148fce56210b5bb942ec58e4fa6a78af28bf8`, rebuilt from upstream `v1.13.8` commit `11afbd009a7f8c08f4bcf2fc1b265d0df4670fbf` with `patches/0001-joiner-width-validation.patch` (SHA-256 `fd58558bdb9a7b82be8c2bfe7890890ca01edfedd95797e285d313b0bacd9f99`). This is **not** the upstream release AAR (SHA-256 `633c24321e06b1fe79feafa03ea16cbc0f8a286641e2da3559bac91bdb13bd96`), which `fetch-sherpa-onnx.sh` refuses. The change adds joiner-output validation for CVE-2026-108954 / GHSA-f5q5-vp8g-wh4x. Full provenance and reproducible-build record: [`SHERPA-ONNX-PROVENANCE.md`](artifacts/weather-app/android/daymark-voice/SHERPA-ONNX-PROVENANCE.md). |
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) (bundled in the patched sherpa-onnx AAR) | 1.28.2 | **MIT** | V2 Android builds (release and debug POC) | `lib/arm64-v8a/libonnxruntime.so`, arm64-v8a only; built from the `csukuangfj/onnxruntime-libs` v1.28.2 package recorded in `SHERPA-ONNX-PROVENANCE.md`. This is a separate copy from the ONNX Runtime statically linked into `libkokoro_jni.so`. |
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) (statically linked into `libkokoro_jni.so`) | 1.28.0 | **MIT** | V2 Android builds (release and debug POC) | Embedded by `ort-sys` 2.0.0-rc.13 (`ort` 2.0.0-rc.13); the shipped library reports `rel-1.28.0` / `1.28.0`. Not the same binary as the sherpa copy above. |
-| [pguso/kokoro](https://github.com/pguso/kokoro) runtime | `kokoro-en` 0.1.5, commit `b42bd5cf915163607cb51984cabf273dcf09755e` | Apache-2.0 | v1.0.0 and V2 Android builds (release and debug POC) | **Modified by Daymark.** `build-kokoro-android.sh` applies `scripts/kokoro-synth-phonemes.patch` (SHA-256 `7ef54b89873d3a7047c8f7cfabf09a20d44a80f3e772ac67b6e44810cbbf4de7`), adding a prephonemized synthesis entry point and removing narration/phoneme debug logging. `android/kokoro-poc/README.md` has the full build and licence matrix. |
+| [pguso/kokoro](https://github.com/pguso/kokoro) runtime | `kokoro-en` 0.1.5, commit `b42bd5cf915163607cb51984cabf273dcf09755e` | Apache-2.0 | v1.0.0 and V2 Android builds (release and debug POC) | **Modified by Daymark.** `build-kokoro-android.sh` applies `scripts/kokoro-synth-phonemes.patch` (SHA-256 `7ef54b89873d3a7047c8f7cfabf09a20d44a80f3e772ac67b6e44810cbbf4de7`), adding a prephonemized synthesis entry point and removing narration/phoneme debug logging, and `patches/kokoro-loqui-g2p.patch` (SHA-256 `143b8d9613d882652cc4136c70a6dc62ce3d133945337eb2aebf756d85a6c5fc`), replacing the English eSpeak/Misaki backend with loqui-g2p and removing the eSpeak C translation unit from the build. `android/kokoro-poc/README.md` has the full build and licence matrix. |
 | Kokoro model weights (`model_quantized.onnx`) | `kokoro-en` 0.1.5 | Apache-2.0 (upstream repository) | v1.0.0 and V2 Android builds (release and debug POC) | SHA-256 `fbae9257e1e05ffc727e951ef9b9c98418e6d79f1c9b6b13bd59f5c9028a1478`. |
 | `bm_fable.bin` narration voice | — | Apache-2.0 (per the model repository) | v1.0.0 and V2 Android builds (release and debug POC) | SHA-256 `f889083196807b4adb15e9204252165f503b8d33d3982e681c52443c49d798f1`. Per-voice training-data provenance is not documented upstream; unresolved, low risk. |
 | `ff_siwis.bin` French narration voice | — | **CC BY 4.0** via the SIWIS corpus | V2.5 production | SHA-256 `a35f5675ad08948e326ae75fd0ea16ba5d0042e4f76b5f3d1df77d0a48c54861`. Derived from the [SIWIS corpus](https://datashare.ed.ac.uk/handle/10283/2353); attribution is required. Attribution text is included below; staged by `fetch-kokoro-assets.sh` into the production asset path. |
 | `em_alex.bin` Spanish narration voice | — | **Apache-2.0** | V2.5 production | SHA-256 `27809e9eafdcbcfff90a3016c697568676531de2a2c39cee29c96c7bd6b83e95`. Exact `hexgrad/Kokoro-82M` voice style converted by `onnx-community/Kokoro-82M-v1.0-ONNX`; licensing/redistribution clearance is **owner-confirmed complete (2026-11-06)**. Apache-2.0 licence-copy, attribution and change-statement conditions remain. Included in the V2.5 production asset path; see [`docs/release/v2.1-em-alex-license-review.md`](docs/release/v2.1-em-alex-license-review.md). |
-| [espeak-ng](https://github.com/espeak-ng/espeak-ng) via [espeak-rs-sys](https://crates.io/crates/espeak-rs-sys) version 0.1.9 (Daymark source fork) | 1.52.0.1 | **GPL-3.0-or-later** | **Included** — English OOV G2P in the Kokoro native library; compiled English data in assets/espeak-ng-data | Source is vendored at android/kokoro-poc/rust/vendor/espeak-rs-sys; the Android build patch is android/kokoro-poc/patches/espeak-rs-sys-0.1.9-android.patch. Full GPL text: licenses/GPL-3.0.txt (and assets/licenses/GPL-3.0.txt in the APK). |
-| [Rust](https://www.rust-lang.org/) standard library and crates (`tokio`, `jni`, `log`, `android_logger`, `bincode`, `fancy-regex`, `regex`, `futures`, `pin-project`, `ndarray`, `num2words`, `unicode-segmentation`, `miette`, `language-tokenizer`, `quick-xml`, `ort`, `ort-sys`, `misaki-rs`, `cmudict-fast`, `waken_snowball`) | see `android/kokoro-poc/README.md` and `Cargo.lock` | MIT / Apache-2.0; `waken_snowball` BSD-3-Clause; `language-tokenizer` WTFPL-2.0 | V2 Android builds (compiled into the native library; release and debug POC) | Compiled into the Kokoro native library, which both variants load. `waken_snowball` is BSD-3-Clause and its notice is reproduced below; `cmudict-fast` embeds CMUdict data under the CMUdict licence reproduced below; `language-tokenizer` ships its own WTFPL licence file upstream. `jpreprocess` is **not** compiled in. |
-| [piper-plus-g2p](https://github.com/ayutaz/piper-plus) | 0.5.3, commit `751e5dfe3fac760ac1993083b93ad34d057ae80d` | **MIT** | V2 Android builds (compiled into the native library; release and debug POC) | French and Latin American Spanish G2P; no model. English OOV G2P uses the separately bundled espeak-ng. The published crate does not contain a standalone `LICENSE` file; the exact upstream MIT text is reproduced below. |
+| [loqui-g2p](https://crates.io/crates/loqui-g2p) (English G2P) | 0.4.0 | **MIT** (code); embedded misaki lexicons and G2P weights **Apache-2.0**; spaCy tokenizer rules MIT | V2 Android builds (compiled into `libkokoro_jni.so`; release and debug POC) | GPL-free English G2P for Kokoro: a Rust reimplementation of misaki's English pipeline with an embedded character-level neural OOV model. It replaces the previous eSpeak NG/espeak-rs-sys path; **no eSpeak source, crate, symbol or data is linked or packaged**. Embedded data: `misaki-{us,gb}_{gold,silver}.json` (misaki 0.9.4, Apache-2.0), `g2p-en-{us,gb}.safetensors` (PeterReid/graphemes_to_phonemes, Apache-2.0), `spacy-en-tokenizer.json` (spaCy 3.8.16, MIT) and `tagger-en.bin` (original to loqui). Full attribution and MIT text below. |
+| [Rust](https://www.rust-lang.org/) standard library and crates (`tokio`, `jni`, `log`, `android_logger`, `bincode`, `fancy-regex`, `regex`, `futures`, `pin-project`, `ndarray`, `serde`, `serde_json`, `unicode-normalization`, `libm`, `thiserror`, `loqui-g2p`, `quick-xml`, `ort`, `ort-sys`) | see `android/kokoro-poc/README.md` and `Cargo.lock` | MIT / Apache-2.0 | V2 Android builds (compiled into the native library; release and debug POC) | Compiled into the Kokoro native library, which both variants load. No GPL crate is linked: the previous `espeak-rs-sys`, `misaki-rs`, `cmudict-fast`, `language-tokenizer` and `waken_snowball` entries are gone. `jpreprocess` is **not** compiled in. |
+| [piper-plus-g2p](https://github.com/ayutaz/piper-plus) | 0.5.3, commit `751e5dfe3fac760ac1993083b93ad34d057ae80d` | **MIT** | V2 Android builds (compiled into the native library; release and debug POC) | French and Latin American Spanish G2P; no model. English G2P is loqui-g2p (above). The published crate does not contain a standalone `LICENSE` file; the exact upstream MIT text is reproduced below. |
 | [quick-xml](https://github.com/tafia/quick-xml) | 0.41.0 | **MIT** | V2 Android builds (compiled into the native library; release and debug POC) | Direct `piper-plus-g2p` dependency; exact MIT text reproduced below. |
 | [jpreprocess](https://github.com/jpreprocess/jpreprocess) | 0.9.1 | **BSD-3-Clause** | not enabled | Optional Japanese-only dependency; the previous notice incorrectly said MIT. Exact BSD-3-Clause terms reproduced below. Not compiled in the French/Spanish build. |
 | [Fraunces](https://github.com/undercasetype/Fraunces), [Plus Jakarta Sans](https://github.com/tokotype/PlusJakartaSans), [DM Mono](https://github.com/googlefonts/dm-mono) | — | SIL Open Font License 1.1 | v1.0.0 and V2 Android builds | Self-hosted WOFF2 files; copyrights and the full OFL text are reproduced below, and the repository copy is `artifacts/weather-app/src/fonts/LICENSE.md`. |
@@ -354,97 +354,6 @@ licence file in the crate. `ort` 2.0.0-rc.13 and `ort-sys` 2.0.0-rc.13 are
 dual-licensed MIT OR Apache-2.0; the packaged Apache-2.0 text covers that
 election.
 
-### waken_snowball — BSD-3-Clause
-
-```text
-BSD 3-Clause License
-
-Copyright (c) 2001-2024, Dr Martin Porter and Richard Boulton
-All rights reserved.
-
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are met:
-
-1. Redistributions of source code must retain the above copyright notice, this
-   list of conditions and the following disclaimer.
-
-2. Redistributions in binary form must reproduce the above copyright notice,
-   this list of conditions and the following disclaimer in the documentation
-   and/or other materials provided with the distribution.
-
-3. Neither the name of the copyright holder nor the names of its
-   contributors may be used to endorse or promote products derived from
-   this software without specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
-FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
-DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
-CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
-OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
-OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-```
-
-### CMUdict (embedded in `cmudict-fast`) — CMUdict licence
-
-```text
-Copyright (C) 1993-2015 Carnegie Mellon University. All rights reserved.
-
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions
-are met:
-
-1. Redistributions of source code must retain the above copyright
-   notice, this list of conditions and the following disclaimer.
-   The contents of this file are deemed to be source code.
-
-2. Redistributions in binary form must reproduce the above copyright
-   notice, this list of conditions and the following disclaimer in
-   the documentation and/or other materials provided with the
-   distribution.
-
-This work was supported in part by funding from the Defense Advanced
-Research Projects Agency, the Office of Naval Research and the National
-Science Foundation of the United States of America, and by member
-companies of the Carnegie Mellon Sphinx Speech Consortium. We acknowledge
-the contributions of many volunteers to the expansion and improvement of
-this dictionary.
-
-THIS SOFTWARE IS PROVIDED BY CARNEGIE MELLON UNIVERSITY ``AS IS'' AND
-ANY EXPRESSED OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
-THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
-PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL CARNEGIE MELLON UNIVERSITY
-NOR ITS EMPLOYEES BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
-SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
-LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
-DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
-THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
-(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
-OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-```
-
-### `language-tokenizer` — WTFPL-2.0
-
-```text
-        DO WHAT THE FUCK YOU WANT TO PUBLIC LICENSE
-                    Version 2, December 2004
-
-Copyright (C) 2026 Pavlov Danil <savannstm@gmail.com>
-
-Everyone is permitted to copy and distribute verbatim or modified
-copies of this license document, and changing it is allowed as long
-as the name is changed.
-
-            DO WHAT THE FUCK YOU WANT TO PUBLIC LICENSE
-
-TERMS AND CONDITIONS FOR COPYING, DISTRIBUTION AND MODIFICATION
-
-0. You just DO WHAT THE FUCK YOU WANT TO.
-```
-
 ### Fonts — SIL Open Font License 1.1
 
 The packaged fonts and their copyright notices are:
@@ -566,6 +475,52 @@ prospectively choose to deem waived or otherwise exclude such Section(s) of
 the License, but only in their entirety and only with respect to the Combined
 Software.
 ```
+
+### loqui-g2p — MIT
+
+```text
+MIT License
+
+Copyright (c) 2026 Awakened Labs Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+Third-party material embedded in loqui-g2p 0.4.0, reproduced from its NOTICE:
+
+- `data/misaki-{us,gb}_{gold,silver}.json` — misaki G2P lexicons 0.9.4,
+  https://github.com/hexgrad/misaki, Apache License 2.0, embedded unmodified.
+- `src/en.rs` — a Rust port of misaki's English G2P logic 0.9.4, Apache
+  License 2.0.
+- `data/spacy-en-tokenizer.json` — spaCy 3.8.16 English tokenizer rules,
+  Copyright (c) 2016-2026 ExplosionAI GmbH, 2016 spaCy GmbH, 2015 Matthew
+  Honnibal, MIT License; the tokenizer algorithm is reimplemented in
+  `src/tokenize.rs`.
+- `data/tagger-en.bin` — POS tagger weights original to loqui, trained on
+  Project Gutenberg text labelled with spaCy's MIT-licensed `en_core_web_sm`.
+- `data/g2p-en-us.safetensors` — https://huggingface.co/PeterReid/graphemes_to_phonemes_en_us
+  (revision `a5631b285d18d59483c32c0c3379cb9fac924f4b`), Apache License 2.0.
+- `data/g2p-en-gb.safetensors` — https://huggingface.co/PeterReid/graphemes_to_phonemes_en_gb
+  (revision `d8357d5067fa26a5c34134d6bbcf4bbf000c0ac8`), Apache License 2.0.
+
+loqui-g2p links no GPL code. Where upstream misaki calls eSpeak NG (GPL-3.0)
+for unknown words, it uses its own embedded neural model instead.
 
 ### piper-plus-g2p — MIT
 

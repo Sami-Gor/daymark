@@ -11,12 +11,12 @@
  *
  * Kokoro's KokoroTts::new() loads the model and every <voice>.bin in the
  * voices directory from files inside the app's files directory. English uses
- * Misaki with the bundled in-process espeak-ng OOV fallback (no espeak-ng
- * executable); French and Spanish use the MIT-licensed piper-plus-g2p 0.5.3
- * phonemiser and the explicit PUA-to-Kokoro adapter, so their path does not
- * invoke espeak-ng. Both locales are production capabilities; the engine is
- * Kokoro, not Piper. Everything runs offline. Logs use the Rust `log` crate
- * and are surfaced in logcat under DaymarkKokoroTts.
+ * English uses loqui-g2p 0.4.0 (MIT), a GPL-free misaki reimplementation with
+ * an embedded neural OOV model, so no eSpeak source or data is linked.
+ * French and Spanish use the MIT-licensed piper-plus-g2p 0.5.3 phonemiser and
+ * the explicit PUA-to-Kokoro adapter; the engine is Kokoro, not Piper. All
+ * locales run offline. Logs use the Rust `log` crate and are surfaced in
+ * logcat under DaymarkKokoroTts.
  */
 use futures::StreamExt;
 use jni::objects::{JClass, JString};
@@ -33,6 +33,8 @@ use piper_g2p::{phonemize, PIPER_PLUS_G2P_VERSION};
 
 const LOG_TAG: &str = "DaymarkKokoroTts";
 const SAMPLE_RATE: usize = 24000;
+/// Pinned English G2P crate version (see android/kokoro-poc/rust/Cargo.toml).
+const LOQUI_G2P_VERSION: &str = "0.4.0";
 
 #[derive(Clone, Copy)]
 enum NarrationLang {
@@ -120,31 +122,13 @@ pub extern "system" fn Java_io_github_sami_1gor_daymark_tts_KokoroLocalTtsEngine
         Err(_) => return to_jstring(&mut env, "voice name unavailable"),
     };
 
-    // English OOV G2P is the in-process espeak-ng linked through
-    // misaki-rs/espeak-rs (kokoro-en feature "g2p-espeak"). No espeak-ng
-    // executable ships in the APK, so keep the subprocess paths off.
-    std::env::set_var("KOKORO_ESPEAK_NG", "0");
-    std::env::set_var("KOKORO_G2P_SEGMENT_ESPEAK", "0");
-    // Fail closed instead of silently degrading to letter-spelled Misaki
-    // output when the bundled backend or its data is missing.
-    std::env::set_var("KOKORO_G2P_REQUIRE_ESPEAK", "1");
-    // bm_fable is British English; keep Misaki and the espeak-ng fallback on
-    // the matching "en"/en-gb voice so the packaged en dictionary is used.
+    // English G2P is loqui-g2p 0.4.0 (MIT), a GPL-free misaki
+    // reimplementation with an embedded neural OOV model. Its lexicons and
+    // weights are compiled into this library; there is no external data tree
+    // and no eSpeak fallback to configure or probe.
+    // bm_fable is British English; keep the misaki-compatible lexicons and
+    // OOV model on the matching "b" dialect.
     std::env::set_var("KOKORO_G2P_LANG", "b");
-    // espeak-rs resolves <root>/espeak-ng-data. The production engine passes
-    // filesDir/kokoro (a directory), so the data root is filesDir; the legacy
-    // rollback engine passes a single voice file, so walk up to filesDir.
-    let voices_path = std::path::Path::new(&voices_dir);
-    let espeak_data_root = if voices_path.is_dir() {
-        voices_path.parent().unwrap_or(voices_path).to_path_buf()
-    } else {
-        voices_path
-            .parent()
-            .and_then(std::path::Path::parent)
-            .unwrap_or(voices_path)
-            .to_path_buf()
-    };
-    std::env::set_var("PIPER_ESPEAKNG_DATA_DIRECTORY", &espeak_data_root);
 
     let runtime = match tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build() {
         Ok(value) => value,
@@ -152,47 +136,52 @@ pub extern "system" fn Java_io_github_sami_1gor_daymark_tts_KokoroLocalTtsEngine
     };
 
     log::info!(
-        "initialize: piper-plus-g2p={} pua_compat={} voicesDir={} espeakDataRoot={}",
+        "initialize: piper-plus-g2p={} pua_compat={} english_g2p=loqui-g2p-{} voicesDir={}",
         PIPER_PLUS_G2P_VERSION,
         piper_g2p::PUA_COMPAT_VERSION,
-        voices_dir,
-        espeak_data_root.display()
+        LOQUI_G2P_VERSION,
+        voices_dir
     );
 
-    match kokoro_en::g2p_espeak_capability() {
-        kokoro_en::G2pEspeakCapability::KokoroJsParity => {
-            log::info!("G2P: bundled espeak-ng available (Kokoro.js parity)");
+    // Prove the embedded English G2P data loads and phonemizes both ordinary
+    // prose and an OOV name before the engine reports READY. A malformed build
+    // must fail initialization rather than degrade to letter-spelling or a
+    // silent Misaki-only path.
+    match kokoro_en::g2p_audit_dialect("Daymark says tomorrow will be sunny.", false, true) {
+        Ok(audit) if !audit.phonemes.is_empty() && audit.unknown_phoneme_chars.is_empty() => {
+            log::info!("english-g2p: common-word probe={:?}", audit.phonemes);
         }
-        kokoro_en::G2pEspeakCapability::DegradedMisakiOnly => {
-            log::error!("G2P: degraded Misaki-only mode; bundled espeak-ng is unavailable");
-            return to_jstring(&mut env, "espeak-ng G2P backend unavailable");
-        }
-    }
-
-    // Prove the packaged espeak-ng-data loads and can phonemize OOV text
-    // before the engine reports READY. A missing/invalid data tree must fail
-    // initialization rather than silently letter-spelling English words.
-    match espeak_rs::text_to_phonemes("Daymark", "en", None, true, false) {
-        Ok(phonemes) if !phonemes.is_empty() => {
-            log::info!(
-                "espeak-ng: ready data={} probe={}",
-                espeak_data_root.join("espeak-ng-data").display(),
-                phonemes.join(" ")
-            );
-        }
-        Ok(_) => {
+        Ok(audit) => {
             log::error!(
-                "espeak-ng probe returned no phonemes; dataRoot={}",
-                espeak_data_root.display()
+                "english-g2p common-word probe rejected: phonemes={:?} unknown={:?}",
+                audit.phonemes,
+                audit.unknown_phoneme_chars
             );
-            return to_jstring(&mut env, "espeak-ng G2P probe returned no phonemes");
+            return to_jstring(&mut env, "English G2P common-word probe failed");
         }
         Err(error) => {
-            log::error!(
-                "espeak-ng probe failed: {error}; dataRoot={}",
-                espeak_data_root.display()
+            log::error!("english-g2p common-word probe failed: {error}");
+            return to_jstring(&mut env, &format!("English G2P unavailable: {error}"));
+        }
+    }
+    match kokoro_en::g2p_audit_dialect("Zorbulate", false, true) {
+        Ok(audit) if !audit.phonemes.is_empty() && audit.unknown_phoneme_chars.is_empty() => {
+            log::info!(
+                "english-g2p: loqui-g2p OOV neural fallback ready probe={:?}",
+                audit.phonemes
             );
-            return to_jstring(&mut env, &format!("espeak-ng G2P unavailable: {error}"));
+        }
+        Ok(audit) => {
+            log::error!(
+                "english-g2p OOV probe rejected: phonemes={:?} unknown={:?}",
+                audit.phonemes,
+                audit.unknown_phoneme_chars
+            );
+            return to_jstring(&mut env, "English G2P OOV probe failed");
+        }
+        Err(error) => {
+            log::error!("english-g2p OOV probe failed: {error}");
+            return to_jstring(&mut env, &format!("English G2P unavailable: {error}"));
         }
     }
 
@@ -438,28 +427,67 @@ pub extern "system" fn Java_io_github_sami_1gor_daymark_tts_KokoroLocalTtsEngine
 #[cfg(test)]
 mod tests {
     use super::SAMPLE_RATE;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
-    /// Regression: English OOV text must be phonemised by the bundled
-    /// espeak-ng using the committed data, never degraded to Misaki-only.
+    fn assets_dir() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../artifacts/weather-app/android/daymark-voice/src/main/assets")
+    }
+
+    /// Regression: ordinary English must use the packaged misaki lexicon and
+    /// the GPL-free loqui-g2p pipeline, not a letter-spelling fallback.
     #[test]
-    fn english_oov_uses_bundled_espeak_data() {
-        let assets = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../artifacts/weather-app/android/daymark-voice/src/main/assets");
-        assert!(
-            assets.join("espeak-ng-data").is_dir(),
-            "packaged espeak-ng-data missing at {}",
-            assets.display()
-        );
-        std::env::set_var("PIPER_ESPEAKNG_DATA_DIRECTORY", &assets);
-        std::env::set_var("KOKORO_G2P_REQUIRE_ESPEAK", "1");
-        std::env::set_var("KOKORO_G2P_LANG", "b");
-        std::env::set_var("KOKORO_ESPEAK_NG", "0");
-        std::env::set_var("KOKORO_G2P_SEGMENT_ESPEAK", "0");
+    fn english_common_words_use_non_gpl_g2p() {
+        let ipa = kokoro_en::g2p_dialect(
+            "The quick brown fox jumps over the lazy dog.",
+            false,
+            true,
+        )
+        .expect("English common-word G2P");
+        for expected in ["ðə", "kwˈɪk", "bɹˈWn", "fˈɒks", "ʤˈʌmps", "lˈAzi", "dˈɒɡ"] {
+            assert!(
+                ipa.contains(expected),
+                "expected {expected:?} in {ipa:?}; English G2P looks degraded"
+            );
+        }
+    }
 
-        let ipa = kokoro_en::g2p("eBook", false).expect("English OOV G2P");
-        assert!(!ipa.contains('❓'), "degraded Misaki-only output: {ipa}");
-        assert!(ipa.contains('ʊ'), "espeak-ng OOV phones missing: {ipa}");
+    /// Regression: OOV names/coinages must be pronounced as words by the
+    /// embedded neural fallback, never spelled letter by letter, never U+2753,
+    /// and never require an eSpeak data directory.
+    #[test]
+    fn english_oov_uses_embedded_neural_g2p() {
+        for word in ["Zorbulate", "Guterson", "Kubernetes", "Nguyen"] {
+            let ipa = kokoro_en::g2p_dialect(word, false, true).expect("English OOV G2P");
+            assert!(!ipa.is_empty(), "empty OOV phonemes for {word}");
+            assert!(!ipa.contains('❓'), "unknown marker for {word}: {ipa}");
+            let chunks = ipa.split_whitespace().count();
+            let letters = word.chars().filter(|c| c.is_ascii_alphabetic()).count();
+            assert!(
+                chunks < letters.saturating_sub(2),
+                "possible letter-spelling for {word}: {ipa}"
+            );
+        }
+        // "eBook" is a prefix/suffix compound the neural model must voice.
+        let ebook = kokoro_en::g2p_dialect("eBook", false, true).expect("English OOV G2P");
+        assert!(!ebook.contains('❓'), "degraded output for eBook: {ebook}");
+        assert!(
+            ebook.chars().any(|c| "aæɑɔəɛɜɪʊʌ".contains(c)),
+            "eBook has no vowel: {ebook}"
+        );
+    }
+
+    /// The replacement must not ship eSpeak data: the compiled G2P data lives
+    /// inside libkokoro_jni.so. If an espeak-ng-data tree reappears in assets,
+    /// a stale build path is being packaged again.
+    #[test]
+    fn no_espeak_data_is_packaged() {
+        let stale = assets_dir().join("espeak-ng-data");
+        assert!(
+            !stale.exists(),
+            "stale eSpeak data still packaged at {}",
+            stale.display()
+        );
     }
 
     /// Host-only runtime evidence for French/Spanish narration.

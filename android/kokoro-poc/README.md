@@ -13,7 +13,7 @@ Production facts:
 
 - model: `model_quantized.onnx` (SHA-256 verified by the fetch script)
 - voice: `bm_fable` (SHA-256 verified by the fetch script)
-- G2P: Misaki + bundled in-process espeak-ng OOV fallback (compiled English data packaged)
+- G2P: loqui-g2p 0.4.0 (MIT) — misaki-compatible lexicons plus an embedded neural OOV model, compiled into the JNI library (`android/kokoro-poc/patches/kokoro-loqui-g2p.patch`). No eSpeak source, crate, symbol or data.
 - the scripts populate **both** the production plugin module and the retained
   TWA rollback project, and fail clearly if the `daymark-voice` module is
   missing
@@ -39,8 +39,8 @@ adb logcat -s DaymarkKokoroTts
 | ONNX Runtime | 1.28.2 for `aarch64-linux-android`, statically linked by `ort-sys` |
 | Rust | 1.98.1 (`aarch64-linux-android` target) |
 | Android NDK | 29.0.14206865 (clang `aarch64-linux-android26`) |
-| espeak-ng (via espeak-rs-sys 0.1.9 Daymark fork) | 1.52.0.1, GPL-3.0-or-later |
-| espeak-ng English data | 6 files, 828 KiB, SHA-256 pinned in `EspeakDataAssets.java` and `SHA256SUMS` |
+| loqui-g2p | 0.4.0, MIT code + Apache-2.0 embedded misaki lexicons and G2P weights (see `THIRD-PARTY-NOTICES.md`) |
+| English G2P data | embedded in `libkokoro_jni.so`; no asset tree and no eSpeak data |
 | Model | `onnx/model_quantized.onnx`, sha256 `fbae9257e1e05ffc727e951ef9b9c98418e6d79f1c9b6b13bd59f5c9028a1478` (92,361,116 B) |
 | Voice | `bm_fable.bin`, sha256 `f889083196807b4adb15e9204252165f503b8d33d3982e681c52443c49d798f1` (522,240 B) |
 
@@ -76,38 +76,47 @@ For Google Play releases, build from `artifacts/weather-app/android/`; the
 repo-root `android/` project is historical rollback material, not the current
 production app.
 
-## G2P path (Misaki + bundled espeak-ng OOV)
+## G2P path (loqui-g2p, GPL-free)
 
-English uses `kokoro-en` with its `g2p-espeak` feature: Misaki POS/lexicon
-G2P, with the bundled in-process `espeak-rs`/`espeak-ng` fallback for words
-Misaki does not know (names, abbreviations, arbitrary spellings). `bm_fable`
-is British English, so the engine sets `KOKORO_G2P_LANG=b`; the packaged
-espeak-ng data supplies the matching `en`/`en-gb` voice.
+English uses **loqui-g2p 0.4.0** (MIT), a Rust reimplementation of misaki's
+English pipeline: spaCy-compatible tokenisation, Penn Treebank tagging, the
+misaki gold/silver lexicons, heteronyms, stress, morphology, and number,
+currency and year reading. Where upstream misaki calls eSpeak NG (GPL-3.0) for
+unknown words, loqui-g2p uses a small embedded character-level BART model
+trained on the same lexicons. The output is in Kokoro's misaki phoneme
+alphabet, so it feeds the tokenizer directly.
 
-The APK contains no `espeak-ng` executable. `KOKORO_ESPEAK_NG=0` and
-`KOKORO_G2P_SEGMENT_ESPEAK=0` keep the CLI/subprocess paths disabled, and
-`KOKORO_G2P_REQUIRE_ESPEAK=1` makes `kokoro-en` fail rather than silently
-degrade to Misaki-only. `nativeInit` additionally phonemises a probe word
-through `espeak-rs` before reporting `READY`; missing or corrupt data fails
-initialization instead of letter-spelling English narration.
+The build applies two patches to the pinned pguso/kokoro checkout:
 
-Compiled data is committed under
-`artifacts/weather-app/android/daymark-voice/src/main/assets/espeak-ng-data/`
-and copied to `filesDir/espeak-ng-data` by `KokoroLocalTtsEngine` with
-per-file size and SHA-256 pins. The committed subset is 828 KiB: `phondata`,
-`phonindex`, `phontab`, `intonations`, `en_dict`, and `lang/gmw/en`.
+```text
+scripts/kokoro-synth-phonemes.patch       prephonemized synthesis entry point
+patches/kokoro-loqui-g2p.patch            English G2P -> loqui-g2p; removes the
+                                          eSpeak/misaki/cmudict build inputs
+```
 
-espeak-rs-sys 0.1.9 cannot cross-compile to Android as published: bindgen
-lacks the NDK sysroot, CMake is not given the NDK toolchain/ABI, and macOS
-framework flags are emitted for the Android target. The source fork under
-`rust/vendor/espeak-rs-sys` carries the fix; the patch is
-`patches/espeak-rs-sys-0.1.9-android.patch` (SHA-256
-`3333687cf2f23c6be70c3c2d8d283033ee8dca383b82f103c6f4936bc1f38f75`).
+`build-kokoro-android.sh` then deletes `src/g2p/`, `src/transcription/`
+(including `en_ipa.c`, a copy of eSpeak NG's translation engine) and `build.rs`
+so no GPL phonemization source can be compiled. A source guard fails the build
+if any eSpeak crate/API reference survives, and post-build guards fail if
+`libkokoro_jni.so` contains an eSpeak symbol or string.
 
-Licensing: espeak-ng and its data are GPL-3.0-or-later and are now
-redistributed in the Android app; the full text is in `licenses/GPL-3.0.txt`
-and `rust/vendor/espeak-rs-sys/COPYING.GPL-3.0.txt`. The MIT wrapper retains
-its upstream license.
+`bm_fable` is British English, so `nativeInit` sets `KOKORO_G2P_LANG=b`;
+loqui-g2p then uses its British lexicons and OOV model. `nativeInit` probes
+both ordinary prose and an OOV name (`Zorbulate`) before reporting `READY`;
+malformed embedded data fails initialization instead of letter-spelling
+narration or silently degrading to Misaki-only output.
+
+The lexicons, tagger and neural weights are compiled into
+`libkokoro_jni.so` from the crate (about 20 MB uncompressed). There is no
+`espeak-ng-data` asset tree, no runtime copy step, and no external data file to
+download on device. `KokoroLocalTtsEngine` only materialises the Kokoro model
+and voice packs.
+
+Licensing: loqui-g2p is MIT; its embedded misaki 0.9.4 lexicons and English G2P
+logic are Apache-2.0, its spaCy tokenizer rules are MIT, and its tagger weights
+are original. No GPL code or data is linked. Full attribution and licence
+texts are in `THIRD-PARTY-NOTICES.md`; the previous
+`licenses/GPL-3.0.txt` files were removed with the eSpeak dependency.
 
 ## JNI / FFI architecture
 
@@ -186,22 +195,24 @@ work, not part of this pass.
 
 ## Sizes
 
-The native-library and espeak data sizes are measured from the espeak-enabled
-build. APK/AAB rows are pre-espeak historical measurements and were not
-rebuilt in this pass.
+The native-library sizes are measured from the V2.5 loqui-g2p build
+(2026-12-01, NDK 29, Rust 1.98.1). APK/AAB rows are historical measurements
+and were not rebuilt in this pass.
 
 | Artifact | Size |
 |---|---|
 | Model | 92,361,116 B |
 | Voice | 522,240 B |
-| `libkokoro_jni.so` (Rust + static ONNX Runtime + espeak-ng) | 90,089,488 B |
-| `libc++_shared.so` (NDK runtime, required by espeak-ng) | 9,290,184 B |
-| espeak-ng English data (`assets/espeak-ng-data`) | 828 KiB |
-| Debug APK (pre-espeak) | 168,119,774 B |
-| Release APK (pre-espeak) | 164,094,790 B |
-| Release AAB (pre-espeak) | 84,013,485 B |
+| `libkokoro_jni.so` (Rust + static ONNX Runtime + loqui-g2p data) | 67,288,472 B |
+| `libc++_shared.so` (NDK C++ runtime, required by the static ONNX Runtime) | 9,290,184 B |
+| Native libraries total | 76,578,656 B |
+| English G2P data | embedded in `libkokoro_jni.so`; no asset tree |
+| Previous espeak-enabled native libraries total | 99,379,672 B |
+| Change | **-22,801,016 B (~-21.7 MiB)** |
+| Debug APK (historically pre-espeak) | 168,119,774 B |
+| Release APK (historically pre-espeak) | 164,094,790 B |
+| Release AAB (historically pre-espeak) | 84,013,485 B |
 | Daymark baseline AAB (main, TWA only) | 1,180,563 B |
-| AAB increase | **+82,832,922 B (~79.0 MiB)** |
 
 ## Licensing matrix
 
@@ -212,16 +223,13 @@ rebuilt in this pass.
 | `bm_fable.bin` voice | Apache-2.0 (per model repo) | Yes (asset) | Per-voice training-data provenance is not documented upstream — review |
 | ONNX Runtime 1.28.2 (static) | MIT | Yes (linked) | Downloaded by `ort-sys` at build time |
 | `ort` / `ort-sys` | MIT OR Apache-2.0 | Yes (compiled) | |
-| tokio, log, android_logger, jni, bincode, fancy-regex, regex, futures, pin-project, ndarray, num2words, unicode-segmentation | MIT / Apache-2.0 | Yes (compiled) | Permissive |
-| misaki-rs 0.3.0 | MIT | Yes (compiled) | Lexicons/tagger embedded; espeak feature enabled |
-| cmudict-fast 0.8.0 | MIT/Apache-2.0 | Yes (compiled) | CMUdict-derived data |
-| waken_snowball 0.1.0 | BSD-3-Clause | Yes (compiled) | |
-| `language-tokenizer` 0.1.0 | WTFPL-2.0 (`license-file`, no SPDX field) | Yes (compiled) | Permissive; cleared |
-| espeak-ng 1.52.0.1 (via espeak-rs-sys 0.1.9 fork) | GPL-3.0-or-later | **Yes** | English OOV fallback; source + compiled data redistributed |
+| tokio, log, android_logger, jni, bincode, fancy-regex, regex, futures, pin-project, ndarray, serde, serde_json, unicode-normalization, libm, thiserror | MIT / Apache-2.0 | Yes (compiled) | Permissive |
+| loqui-g2p 0.4.0 | MIT (code); embedded misaki lexicons/weights Apache-2.0; spaCy tokenizer rules MIT | Yes (compiled) | English G2P; embedded data, no eSpeak source/crate/data |
+| ~~espeak-ng 1.52.0.1 / espeak-rs-sys 0.1.9~~ | ~~GPL-3.0-or-later~~ | **Removed** | Replaced by loqui-g2p in V2.5; no GPL text or data ships |
 
-`language-tokenizer` 0.1.0 ships `LICENSE.md` (WTFPL-2.0) and is permissive;
-the remaining open question is the per-voice training-data provenance of
-`bm_fable`, which upstream does not document.
+No GPL component is linked or packaged. The remaining open question is the
+per-voice training-data provenance of `bm_fable`, which upstream does not
+document.
 
 ## Comparison with the Sherpa POC (`poc/local-tts` — a local, unpublished branch; the figures below come from local notes and are not reproducible from a fresh clone)
 
@@ -229,11 +237,11 @@ the remaining open question is the per-voice training-data provenance of
 |---|---|---|
 | Voice | Piper `en_GB-northern_english_male-medium` | Kokoro `bm_fable` |
 | Runtime | sherpa-onnx (Apache-2.0) | pguso/kokoro (Apache-2.0) + ONNX Runtime (MIT) |
-| G2P | Piper/espeak-ng data | Misaki + embedded GB lexicons + bundled espeak-ng OOV |
+| G2P | Piper/espeak-ng data | loqui-g2p (MIT) misaki lexicons + embedded neural OOV |
 | Initialization on this emulator | **Aborted** (`FORTIFY: pthread_mutex_lock called on a destroyed mutex`) on API 35 and 36, both AAR variants | **READY**, repeats cleanly |
 | AAB increase | ~+101 MB (static-link build) | ~+79.1 MB |
-| Licensing concerns | GPL-3.0 `espeak-ng-data`, CC-BY-SA voice dataset | GPL-3.0 espeak-ng source/data (now bundled); `language-tokenizer` WTFPL-2.0 (cleared); per-voice provenance undocumented |
-| Model quality expectation | Piper medium, robust G2P for OOV words | Kokoro-82M int8; natural prosody; bundled espeak-ng covers unusual words |
+| Licensing concerns | GPL-3.0 `espeak-ng-data`, CC-BY-SA voice dataset | No GPL: loqui-g2p (MIT/Apache-2.0) replaced eSpeak; per-voice provenance undocumented |
+| Model quality expectation | Piper medium, robust G2P for OOV words | Kokoro-82M int8; natural prosody; embedded neural OOV covers unusual words |
 
 ## Limitations
 
@@ -241,9 +249,13 @@ the remaining open question is the per-voice training-data provenance of
   substantially lower.
 - PSS warms up over the first two syntheses (ONNX Runtime arena growth) and
   then plateaus; see the streaming pass section.
-- English OOV pronunciation now uses the bundled espeak-ng, but the
-  on-device voice-quality review is still pending (no device was available in
-  this remediation pass).
+- English OOV pronunciation now uses loqui-g2p's embedded neural model
+  (trained on the misaki lexicons), but the on-device voice-quality review is
+  still pending (no device was available in this remediation pass). The
+  host-side G2P tests cover common words, OOV names and the Kokoro vocabulary;
+  they do not substitute for listening. Numerical edge cases such as bare
+  four-digit years inherit loqui-g2p's number reader and should be checked on
+  device before shipping a surface that speaks them.
 - A formal subjective voice-quality evaluation was not performed. The later
   brief physical-device pass noted audible, intelligible playback (§18 of
   `docs/release/android-production-readiness.md`), but did not constitute a
