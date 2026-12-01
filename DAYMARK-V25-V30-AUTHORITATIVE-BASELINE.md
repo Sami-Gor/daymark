@@ -4,7 +4,7 @@
 **Published:** 2026-11-30  
 **Scope:** documentation and release-baseline decisions only. This is not an implementation plan, a V3.0 requirements document, or authorisation to release.  
 **Repository:** `Sami-Gor/daymark`  
-**Authoritative copies:** the GitHub repository copy, the retained T5 primary mirror, the retained T5 research mirror, and the operational Daymark Workspace copy. See §6 for paths and roles.  
+**Authoritative copies:** the GitHub repository copy, the retained T5 primary mirror, the retained T5 research mirror, and the operational Daymark Workspace copy. See §6 for paths and roles.
 
 ---
 
