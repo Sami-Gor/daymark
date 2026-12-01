@@ -4,7 +4,7 @@
 **Published:** 2026-11-30  
 **Scope:** documentation and release-baseline decisions only. This is not an implementation plan, a V3.0 requirements document, or authorisation to release.  
 **Repository:** `Sami-Gor/daymark`  
-**T5 mirror:** `/Volumes/T5Backup/Daymark/DAYMARK-V25-V30-AUTHORITATIVE-BASELINE.md`
+**Authoritative copies:** the GitHub repository copy, the retained T5 primary mirror, the retained T5 research mirror, and the operational Daymark Workspace copy. See §6 for paths and roles.  
 
 ---
 
@@ -39,11 +39,11 @@ Known current facts at publication (not substitutes for the release record above
 
 - GitHub `main` is at `72f6b0` and its documented version is 2.2.0. `main` is **not** the V3.0 baseline.
 - No `v2.5.0` tag exists.
-- PR #102 (`feature/v25-offline-multilingual-narration`, head `105d5de`) is **OPEN, DRAFT, CONFLICTING**; its own `v2.5-development-scope.md` lists the Android weather widget as a separate workstream.
+- PR #102 (`feature/v25-offline-multilingual-narration`, head `105d5de`) is **OPEN, DRAFT, CONFLICTING**; the `docs/release/v2.5-development-scope.md` file on its branch lists the Android weather widget as a separate workstream.
 - The current `main` widget is snapshot-only and coordinate-free (`WidgetWeather` rejects latitude/longitude); this is the preferred direction subject to V2.5 verification.
 - `origin/fix/v3.1-c1-c2-authority-fencing` is a separate voice-native lifecycle branch; it has no V3.0 privacy authority.
 
-When V2.5 is released, replace the UNSET fields with the real values and update the hash in the T5 mirror. Do not create a separate V2.5 baseline document.
+When V2.5 is released, replace the UNSET fields with the real values and update the hash in every authoritative copy listed in §6. Do not create a separate V2.5 baseline document.
 
 ---
 
@@ -86,17 +86,18 @@ These statements must be amended, removed or marked historical wherever they app
 - Do not create a competing baseline, roadmap, lineage investigation or release-foundation document.
 - Update the release metadata in §2 only when V2.5 is actually released.
 - V3.0 requirements must be created by the new remediation/solution-design programme and must cite this document.
-- The GitHub copy and the T5 copies must remain byte-identical and be verified by SHA-256 after every update.
+- The GitHub copy, the two retained T5 mirrors, and the operational Daymark Workspace copy must remain byte-identical and be verified by SHA-256 after every update.
 - This document does not authorise application changes, tags, releases, merges or Play Console changes.
 
 ---
 
-## 6. T5 mirror record
+## 6. Authoritative copy record
 
-| Copy | Path |
-|---|---|
-| GitHub | `/DAYMARK-V25-V30-AUTHORITATIVE-BASELINE.md` |
-| T5 primary | `/Volumes/T5Backup/Daymark/DAYMARK-V25-V30-AUTHORITATIVE-BASELINE.md` |
-| T5 research | `/Volumes/DaymarkM1/Development/DayMark Research /v30-plan/DAYMARK-V25-V30-AUTHORITATIVE-BASELINE.md` |
+| Copy | Path | Role |
+|---|---|---|
+| GitHub | `/DAYMARK-V25-V30-AUTHORITATIVE-BASELINE.md` | Public source of truth and review copy |
+| T5 primary | `/Volumes/T5Backup/Daymark/DAYMARK-V25-V30-AUTHORITATIVE-BASELINE.md` | Retained primary mirror |
+| T5 research | `/Volumes/DaymarkM1/Development/DayMark Research /v30-plan/DAYMARK-V25-V30-AUTHORITATIVE-BASELINE.md` | Retained research mirror |
+| Daymark Workspace | `/Volumes/DaymarkWorkspace/Daymark/DAYMARK-V25-V30-AUTHORITATIVE-BASELINE.md` | Operational Workspace copy used by Daymark agents |
 
-**Integrity:** all copies must have the same SHA-256; the release metadata update must be applied to every copy in the same change.
+**Integrity:** all four copies must have the same SHA-256; the release metadata update must be applied to every copy in the same change. The Workspace copy is operational and must be updated in the same change as the GitHub copy; the T5Backup and DaymarkM1 copies are retained mirrors.

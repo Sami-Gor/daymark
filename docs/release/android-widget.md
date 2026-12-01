@@ -12,12 +12,12 @@ It does not request location and it does not call Open-Meteo.
 [PR #48](https://github.com/Sami-Gor/daymark/pull/48) specified a native
 Open-Meteo client and a network-constrained `JobScheduler` refresh every 30
 minutes, plus stored coordinates so that job could run after the app closed.
-The historical README v2.5 promise — now superseded by the authoritative baseline — was the opposite on that point: the widget refreshes
+The historical README v2.5 release promise was the opposite on that point; the authoritative baseline supersedes that release framing while retaining the coordinate-free direction. The widget refreshes
 its display from forecast data Daymark has already saved, keeps the last
 successful forecast with a staleness indicator, and does not independently
 request location or make background weather requests.
 
-This implementation follows the coordinate-free direction in this document. The layout, the twelve statistics, the
+This implementation follows the coordinate-free direction described above. The layout, the twelve statistics, the
 per-instance configuration activity, and the tap-to-open behaviour come from
 that draft. The native HTTP client, the refresh job, `ACCESS_NETWORK_STATE`,
 `RECEIVE_BOOT_COMPLETED`, and stored coordinates do not.

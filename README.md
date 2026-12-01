@@ -224,7 +224,7 @@ scripts/                  workspace tooling
 
 Daymark 2.0.0 has been released for Android. Get it on [Google Play](https://play.google.com/store/apps/details?id=io.github.sami_gor.daymark).
 
-**v2.1 — Coming soon**
+**v2.1 — Released**
 
 Daymark 2.1 brings a smarter, more capable Ask Daymark experience.
 
@@ -236,7 +236,7 @@ Daymark 2.1 brings a smarter, more capable Ask Daymark experience.
 
 **V2.5 → V3.0 — authoritative baseline**
 
-V2.5 is the release immediately preceding V3.0. V3.0 will use the actual released V2.5 codebase as its baseline; the tag, SHA, version code and signed-artifact details will be recorded when V2.5 is released. PR #102 is not automatically the complete V2.5 foundation; it is an open, draft, conflicting multilingual-narration candidate. Previous V3.0 plans are historical research, not binding specifications. V3.0 requirements will be established through the new remediation and solution-design programme.
+V2.5 is the release immediately preceding V3.0. V3.0 will use the actual released V2.5 codebase as its baseline; the tag, SHA, version code and signed-artifact details will be recorded when V2.5 is released. PR #102 is not automatically the complete V2.5 foundation; see the authoritative baseline for its current status and scope. Previous V3.0 plans are historical research, not binding specifications. V3.0 requirements will be established through the new remediation and solution-design programme.
 
 The coordinate-free widget is the preferred direction, subject to V2.5 verification. V3.1 voice-engine lifecycle work remains separate. The free, no-advertising, no-subscription model is unchanged; the business-model investigation is closed.
 
