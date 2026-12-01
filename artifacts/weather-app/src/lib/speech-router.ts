@@ -13,8 +13,12 @@ import { segmentForSpeech } from './tts-segmentation';
  */
 
 export type SpeechHandlers = {
+  /** Accepted by the router; the engine is about to start. */
   onStart?: () => void;
+  /** Reached its natural end. Never emitted for a cancelled narration. */
   onEnd?: () => void;
+  /** Ended early because of a stop, background transition or focus loss. */
+  onCancelled?: () => void;
   onError?: (reason?: string) => void;
   onEngine?: (selection: SpeechSelection) => void;
 };
@@ -24,9 +28,18 @@ export type NativeSpeechAvailability = {
   reason?: string;
 };
 
+/**
+ * Native settle result for one utterance. `completed` and `cancelled` are
+ * mutually exclusive; omission (older native builds) is treated as completed.
+ */
+export type NativeSpeechOutcome = {
+  completed?: boolean;
+  cancelled?: boolean;
+};
+
 export type NativeSpeechAdapter = {
   isAvailable: () => Promise<NativeSpeechAvailability>;
-  speak: (text: string, lang?: string, segments?: string[]) => Promise<void>;
+  speak: (text: string, lang?: string, segments?: string[]) => Promise<NativeSpeechOutcome | void>;
   stop: () => Promise<void>;
 };
 
@@ -153,11 +166,19 @@ export function createSpeechRouter(
         console.warn('DaymarkSpeech segmentation failed; using whole-text synthesis', error);
       }
       try {
-        await native.speak(narration, lang, segments);
-        if (generation === token) {
-          active = null;
-          handlers.onEnd?.();
+        const outcome = await native.speak(narration, lang, segments);
+        if (generation !== token) {
+          // Stop, background, or a newer utterance superseded this one.
+          return false;
         }
+        active = null;
+        if (outcome?.cancelled === true) {
+          // The engine stopped for a lifecycle reason. This is a cancellation,
+          // not a normal finish, and must never be announced as completion.
+          handlers.onCancelled?.();
+          return true;
+        }
+        handlers.onEnd?.();
         return true;
       } catch (error) {
         if (generation !== token) {
@@ -172,10 +193,18 @@ export function createSpeechRouter(
     },
     stop() {
       generation++;
-      if (active === 'kokoro') {
-        void native.stop();
-      }
+      const engineWasActive = active === 'kokoro';
       active = null;
+      if (engineWasActive) {
+        // Exactly one native stop per active utterance. Repeated lifecycle
+        // callbacks (pause + appStateChange + a stop tap) are no-ops here,
+        // and a rejected stop must never surface as a narration error.
+        try {
+          void Promise.resolve(native.stop()).catch(() => undefined);
+        } catch {
+          // A synchronous adapter failure is still just a cancel.
+        }
+      }
     },
     activeEngine() {
       return active;

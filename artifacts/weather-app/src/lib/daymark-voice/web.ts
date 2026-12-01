@@ -1,6 +1,6 @@
 import { WebPlugin } from '@capacitor/core';
 
-import type { DaymarkVoicePlugin, DaymarkVoiceState } from './index';
+import type { DaymarkVoiceOutcome, DaymarkVoicePlugin, DaymarkVoiceState } from './index';
 
 /*
  * Browser placeholder: DaymarkVoice is a native-only capability. On the web
@@ -16,7 +16,7 @@ export class DaymarkVoiceWeb extends WebPlugin implements DaymarkVoicePlugin {
     return { state: 'uninitialized' };
   }
 
-  async speak(): Promise<void> {
+  async speak(): Promise<DaymarkVoiceOutcome> {
     throw this.unavailable('DaymarkVoice is not available on the web');
   }
 

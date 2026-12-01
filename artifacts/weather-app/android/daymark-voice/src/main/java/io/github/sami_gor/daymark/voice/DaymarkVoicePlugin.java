@@ -26,9 +26,15 @@ import io.github.sami_gor.daymark.tts.LocalTtsEngine;
 /**
  * Capacitor bridge for the validated on-device Kokoro engine.
  *
- * The web layer only sees availability, status, speak/stop and isSpeaking.
+ * <p>The web layer only sees availability, status, speak/stop and isSpeaking.
  * Model paths, JNI details and the voice file stay native, and the engine is
  * initialized once per process, off the UI thread.
+ *
+ * <p>Every speak() promise settles exactly once with an explicit outcome
+ * object: {@code completed} for playback that reached its natural end, and
+ * {@code cancelled} for a stop, background transition or audio-focus loss.
+ * Resolution is never used for "finished" when the utterance was cancelled,
+ * because the web layer must not announce a cancelled narration as complete.
  */
 @CapacitorPlugin(name = "DaymarkVoice")
 public class DaymarkVoicePlugin extends Plugin implements LocalTtsEngine.Listener {
@@ -101,7 +107,9 @@ public class DaymarkVoicePlugin extends Plugin implements LocalTtsEngine.Listene
             return;
         }
         List<String> segments = readSegments(call);
-        resolvePendingSpeak();
+        // Replacing an in-flight utterance cancels it; it never counts as a
+        // normal finish for the web layer's previous request.
+        settlePendingSpeak(false);
         if (state == LocalTtsEngine.State.UNINITIALIZED || state == LocalTtsEngine.State.LOADING) {
             // Wait for READY instead of racing initialization.
             queuedText = text;
@@ -139,12 +147,9 @@ public class DaymarkVoicePlugin extends Plugin implements LocalTtsEngine.Listene
 
     @PluginMethod
     public void stop(PluginCall call) {
-        cancelReadyTimeout();
-        if (engine != null) {
-            engine.stop();
-        }
-        resolvePendingSpeak();
-        abandonAudioFocus();
+        // Idempotent: repeated stop taps and repeated lifecycle callbacks must
+        // not settle the request twice or release audio twice.
+        cancelNarration();
         JSObject result = new JSObject();
         result.put("stopped", true);
         call.resolve(result);
@@ -157,8 +162,28 @@ public class DaymarkVoicePlugin extends Plugin implements LocalTtsEngine.Listene
         call.resolve(result);
     }
 
+    /**
+     * Stops playback, releases the audio track promptly and settles any pending
+     * speak request as cancelled. Safe to call from any number of lifecycle
+     * callbacks: every step is idempotent.
+     */
+    private void cancelNarration() {
+        cancelReadyTimeout();
+        if (engine != null) {
+            // The engine invalidates its worker and stops/releases the track
+            // synchronously, so the UI thread never waits for synthesis.
+            engine.stop();
+        }
+        settlePendingSpeak(false);
+        abandonAudioFocus();
+    }
+
     @Override
     public void onStateChanged(LocalTtsEngine.State next) {
+        if (engine == null) {
+            // Late event from a shutdown engine.
+            return;
+        }
         state = next;
         JSObject stateEvent = new JSObject();
         stateEvent.put("state", mapState(next));
@@ -170,21 +195,31 @@ public class DaymarkVoicePlugin extends Plugin implements LocalTtsEngine.Listene
             queuedText = null;
             queuedLang = null;
             queuedSegments = null;
+            // The wait for READY is over; a long utterance must not trip the
+            // initialization timeout while it is legitimately playing.
+            cancelReadyTimeout();
             requestAudioFocus();
             engine.speak(text, lang, segments);
             return;
         }
-        if (next == LocalTtsEngine.State.READY || next == LocalTtsEngine.State.STOPPED) {
+        if (next == LocalTtsEngine.State.READY) {
+            // Natural end of playback (or a recoverable failure that returned
+            // to READY): the request completed normally.
             cancelReadyTimeout();
             abandonAudioFocus();
-            resolvePendingSpeak();
+            settlePendingSpeak(true);
+        } else if (next == LocalTtsEngine.State.STOPPED) {
+            // Playback was cancelled (stop, background, audio focus loss).
+            cancelReadyTimeout();
+            abandonAudioFocus();
+            settlePendingSpeak(false);
         } else if (next == LocalTtsEngine.State.ERROR) {
             if (lastFailureReason.isEmpty()) {
                 lastFailureReason = "model-init-failed";
             }
             cancelReadyTimeout();
             abandonAudioFocus();
-            rejectPendingSpeak(lastFailureReason);
+            failPendingSpeak(lastFailureReason);
         }
     }
 
@@ -196,7 +231,7 @@ public class DaymarkVoicePlugin extends Plugin implements LocalTtsEngine.Listene
         lastFailureReason = classifyFailure(message);
         cancelReadyTimeout();
         abandonAudioFocus();
-        rejectPendingSpeak(lastFailureReason);
+        failPendingSpeak(lastFailureReason);
     }
 
     /** Stable failure classification shared with the web narration UI. */
@@ -235,20 +270,23 @@ public class DaymarkVoicePlugin extends Plugin implements LocalTtsEngine.Listene
     @Override
     protected void handleOnPause() {
         super.handleOnPause();
-        if (engine != null && engine.isSpeaking()) {
-            engine.stop();
-        }
-        cancelReadyTimeout();
-        resolvePendingSpeak();
-        abandonAudioFocus();
+        // Home/overlay: cancel immediately on the main thread. Repeated pause
+        // callbacks are safe because every step is idempotent, and any worker
+        // that was still synthesising can no longer start playback.
+        cancelNarration();
+    }
+
+    @Override
+    protected void handleOnStop() {
+        super.handleOnStop();
+        cancelNarration();
     }
 
     @Override
     protected void handleOnDestroy() {
         super.handleOnDestroy();
         cancelReadyTimeout();
-        resolvePendingSpeak();
-        abandonAudioFocus();
+        cancelNarration();
         if (engine != null) {
             engine.shutdown();
             engine = null;
@@ -265,18 +303,27 @@ public class DaymarkVoicePlugin extends Plugin implements LocalTtsEngine.Listene
         mainHandler.removeCallbacks(readyTimeout);
     }
 
-    private void resolvePendingSpeak() {
+    /**
+     * Settles the pending speak request exactly once.
+     *
+     * @param completed true only for playback that reached its natural end
+     */
+    private void settlePendingSpeak(boolean completed) {
         PluginCall call = pendingSpeak;
         pendingSpeak = null;
         queuedText = null;
         queuedLang = null;
         queuedSegments = null;
-        if (call != null) {
-            call.resolve();
+        if (call == null) {
+            return;
         }
+        JSObject result = new JSObject();
+        result.put("completed", completed);
+        result.put("cancelled", !completed);
+        call.resolve(result);
     }
 
-    private void rejectPendingSpeak(String message) {
+    private void failPendingSpeak(String message) {
         PluginCall call = pendingSpeak;
         pendingSpeak = null;
         queuedText = null;
@@ -327,10 +374,7 @@ public class DaymarkVoicePlugin extends Plugin implements LocalTtsEngine.Listene
     private void onAudioFocusChange(int change) {
         if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
             focusHeld = false;
-            if (engine != null) {
-                engine.stop();
-            }
-            resolvePendingSpeak();
+            cancelNarration();
         } else if (change == AudioManager.AUDIOFOCUS_GAIN) {
             focusHeld = true;
         }

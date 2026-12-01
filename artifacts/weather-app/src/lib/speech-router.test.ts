@@ -121,4 +121,57 @@ describe('createSpeechRouter', () => {
     second.resolve(); await Promise.resolve(); await Promise.resolve();
     expect(secondHandlers.onEnd).toHaveBeenCalledTimes(1);
   });
+
+  it('reports a native cancellation as stopped, never as completion', async () => {
+    const native = makeNative();
+    native.speak.mockResolvedValue({ completed: false, cancelled: true });
+    const router = createSpeechRouter(android, native);
+    const onEnd = vi.fn();
+    const onCancelled = vi.fn();
+    await router.speak('Good morning.', 'en-GB', { onEnd, onCancelled });
+    expect(onEnd).not.toHaveBeenCalled();
+    expect(onCancelled).toHaveBeenCalledTimes(1);
+    expect(router.activeEngine()).toBeNull();
+  });
+
+  it('delivers exactly one native stop for repeated background callbacks', async () => {
+    const pending = deferred<{ completed: boolean; cancelled: boolean }>();
+    const native = makeNative();
+    native.speak.mockReturnValue(pending.promise);
+    const router = createSpeechRouter(android, native);
+    const onEnd = vi.fn();
+    const onCancelled = vi.fn();
+    void router.speak('Good morning.', 'en-GB', { onEnd, onCancelled });
+    await Promise.resolve(); await Promise.resolve();
+    router.stop();
+    router.stop();
+    router.stop();
+    expect(native.stop).toHaveBeenCalledTimes(1);
+    pending.resolve({ completed: false, cancelled: true });
+    await Promise.resolve(); await Promise.resolve();
+    expect(onEnd).not.toHaveBeenCalled();
+    expect(onCancelled).not.toHaveBeenCalled();
+    expect(router.activeEngine()).toBeNull();
+  });
+
+  it('does not start late playback when backgrounded during preparation', async () => {
+    const availability = deferred<{ available: boolean }>();
+    const native = makeNative();
+    native.isAvailable.mockReturnValue(availability.promise);
+    const router = createSpeechRouter(android, native);
+    void router.speak('Good morning.', 'en-GB', {});
+    router.stop();
+    availability.resolve({ available: true });
+    await Promise.resolve(); await Promise.resolve();
+    expect(native.speak).not.toHaveBeenCalled();
+    expect(router.activeEngine()).toBeNull();
+  });
+
+  it('does not stop the native engine after a completed utterance', async () => {
+    const native = makeNative();
+    const router = createSpeechRouter(android, native);
+    await router.speak('Good morning.', 'en-GB', {});
+    router.stop();
+    expect(native.stop).not.toHaveBeenCalled();
+  });
 });

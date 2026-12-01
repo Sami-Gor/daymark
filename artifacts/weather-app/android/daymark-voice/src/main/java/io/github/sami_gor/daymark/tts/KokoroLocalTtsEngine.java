@@ -62,7 +62,11 @@ public final class KokoroLocalTtsEngine implements LocalTtsEngine {
     private volatile Listener listener;
     private volatile State state = State.UNINITIALIZED;
     private final PlaybackGeneration playbackGeneration = new PlaybackGeneration();
-    private volatile AudioTrack audioTrack;
+    /**
+     * Lease for the newest narration attempt. Replaced on every speak() so a
+     * stale worker can never cancel or release a newer attempt's track.
+     */
+    private volatile AudioTrackLease activeLease;
     private int synthesisCount;
 
     private native String nativeInit(String modelPath, String voicesPath, String voiceName);
@@ -169,36 +173,44 @@ public final class KokoroLocalTtsEngine implements LocalTtsEngine {
             notifyError("Unsupported narration language: " + lang);
             return;
         }
-        if (isSpeaking()) {
-            stop();
-        }
+        // A new utterance supersedes the previous one. It deliberately does
+        // not emit STOPPED: STOPPED belongs to an explicit stop/lifecycle
+        // cancellation, and a spurious event here would make the bridge settle
+        // the new request as cancelled.
+        cancelPlayback();
         final int generation = playbackGeneration.begin();
+        final AudioTrackLease lease = new AudioTrackLease();
+        activeLease = lease;
         final long callTimeMs = SystemClock.elapsedRealtime();
         setState(State.SPEAKING);
         worker.post(new Runnable() {
             @Override
             public void run() {
-                synthesizeAndPlay(text, lang, voice, segments, callTimeMs, generation);
+                synthesizeAndPlay(text, lang, voice, segments, callTimeMs, generation, lease);
             }
         });
     }
 
     @Override
     public void stop() {
-        playbackGeneration.invalidate();
-        AudioTrack track = audioTrack;
-        if (track != null) {
-            try {
-                if (track.getPlayState() == AudioTrack.PLAYSTATE_PLAYING) {
-                    track.pause();
-                }
-                track.flush();
-            } catch (IllegalStateException ignored) {
-                // Track already released by the playback loop.
-            }
-        }
-        if (state == State.SPEAKING) {
+        final boolean wasSpeaking = state == State.SPEAKING;
+        // Cancels the worker and releases the audio track on this thread so
+        // the caller never waits for synthesis or a blocked write to unwind.
+        cancelPlayback();
+        if (wasSpeaking) {
             setState(State.STOPPED);
+        }
+    }
+
+    /**
+     * Invalidates the current attempt and promptly releases its audio track.
+     * Every step is idempotent, so repeated lifecycle callbacks are safe.
+     */
+    private void cancelPlayback() {
+        playbackGeneration.invalidate();
+        final AudioTrackLease lease = activeLease;
+        if (lease != null) {
+            lease.cancel();
         }
     }
 
@@ -296,8 +308,9 @@ public final class KokoroLocalTtsEngine implements LocalTtsEngine {
             String voice,
             List<String> segments,
             long callTimeMs,
-            int generation) {
-        if (!isCurrent(generation)) {
+            int generation,
+            AudioTrackLease lease) {
+        if (!isCurrent(generation) || lease.isCancelled()) {
             return;
         }
         final long synthesisNumber = ++synthesisCount;
@@ -314,21 +327,21 @@ public final class KokoroLocalTtsEngine implements LocalTtsEngine {
             streamError = failure.getMessage();
         }
         if (streamError == null) {
-            streamAndPlay(synthesisNumber, callTimeMs, generation);
+            streamAndPlay(synthesisNumber, callTimeMs, generation, lease);
             return;
         }
-        if (!isCurrent(generation)) {
+        if (!isCurrent(generation) || lease.isCancelled()) {
             return;
         }
         if (useSegments) {
             Log.w(TAG, "stream: unavailable (" + streamError + "); using segmented synthesis/playback");
-            playSegmentedSynthesis(segments, lang, voice, callTimeMs, generation);
+            playSegmentedSynthesis(segments, lang, voice, callTimeMs, generation, lease);
             return;
         }
         Log.w(TAG, "stream: unavailable (" + streamError + "); falling back to monolithic synth");
         try {
             float[] samples = nativeSynth(text, lang, voice);
-            if (!isCurrent(generation)) {
+            if (!isCurrent(generation) || lease.isCancelled()) {
                 return;
             }
             if (samples == null || samples.length == 0) {
@@ -349,10 +362,10 @@ public final class KokoroLocalTtsEngine implements LocalTtsEngine {
                 });
             }
 
-            playSamples(samples, callTimeMs, generation);
+            playSamples(samples, callTimeMs, generation, lease);
         } catch (Throwable failure) {
             Log.e(TAG, "synthesis/playback failed: " + failure.getMessage(), failure);
-            if (isCurrent(generation)) {
+            if (isCurrent(generation) && !lease.isCancelled()) {
                 notifyError("Synthesis failed: " + failure.getMessage());
                 setState(State.READY);
             }
@@ -365,18 +378,18 @@ public final class KokoroLocalTtsEngine implements LocalTtsEngine {
             String lang,
             String voice,
             long callTimeMs,
-            int generation) {
-        AudioTrack track = null;
+            int generation,
+            AudioTrackLease lease) {
         short[] chunk = new short[2048];
         long totalSamples = 0;
         boolean firstWrite = true;
-        boolean stopped = false;
         try {
-            track = createAudioTrack();
-            audioTrack = track;
-            track.play();
+            if (!lease.start(this::openTrack)) {
+                Log.i(TAG, "playback: segmented cancelled before the first track was opened");
+                return;
+            }
             for (String segment : segments) {
-                if (!isCurrent(generation)) {
+                if (!isCurrent(generation) || lease.isCancelled()) {
                     return;
                 }
                 float[] samples = nativeSynth(segment, lang, voice);
@@ -386,13 +399,15 @@ public final class KokoroLocalTtsEngine implements LocalTtsEngine {
                 int leadSilence = leadingSilenceSamples(samples);
                 int skipSamples = trimLeadingSilence(leadSilence, firstWrite);
                 totalSamples += samples.length - skipSamples;
-                for (int offset = skipSamples; offset < samples.length && isCurrent(generation); offset += chunk.length) {
+                for (int offset = skipSamples;
+                        offset < samples.length && isCurrent(generation) && !lease.isCancelled();
+                        offset += chunk.length) {
                     int count = Math.min(chunk.length, samples.length - offset);
                     for (int i = 0; i < count; i++) {
                         float value = Math.max(-1f, Math.min(1f, samples[offset + i]));
                         chunk[i] = (short) (value * 32767f);
                     }
-                    int written = track.write(chunk, 0, count);
+                    int written = lease.write(chunk, 0, count);
                     if (written < 0) {
                         throw new IllegalStateException("AudioTrack.write failed: " + written);
                     }
@@ -412,32 +427,26 @@ public final class KokoroLocalTtsEngine implements LocalTtsEngine {
                 final long duration = Math.round(totalSamples * 1000.0 / SAMPLE_RATE);
                 main.post(() -> current.onAudioMeasured(0, duration));
             }
-            stopped = !isCurrent(generation);
-            if (!stopped) {
-                waitForPlaybackEnd(track, totalSamples, generation);
-                stopped = !isCurrent(generation);
+            if (isCurrent(generation) && !lease.isCancelled()) {
+                waitForPlaybackEnd(lease, totalSamples, generation);
             }
         } catch (Throwable failure) {
             Log.e(TAG, "segmented playback failed: " + failure.getMessage(), failure);
-            if (isCurrent(generation)) {
+            if (isCurrent(generation) && !lease.isCancelled()) {
                 notifyError("Synthesis failed: " + failure.getMessage());
             }
         } finally {
-            if (audioTrack == track) {
-                audioTrack = null;
-            }
-            if (track != null) {
-                try {
-                    track.stop();
-                } catch (IllegalStateException ignored) {
-                    // Already stopped.
-                }
-                track.release();
-            }
-            if (isCurrent(generation)) {
+            // The completion state is derived here, not from an early-return
+            // path, so a cancelled segmented run is never logged or reported
+            // as a normal finish.
+            final boolean stopped = !isCurrent(generation) || lease.isCancelled();
+            lease.release();
+            if (!stopped) {
                 setState(State.READY);
             }
-            Log.i(TAG, "playback: segmented finished stopped=" + stopped + " segments=" + segments.size());
+            Log.i(TAG, "playback: segmented finished stopped=" + stopped
+                    + " cancelled=" + lease.isCancelled()
+                    + " segments=" + segments.size());
         }
     }
 
@@ -469,22 +478,28 @@ public final class KokoroLocalTtsEngine implements LocalTtsEngine {
         return null;
     }
 
-    private void streamAndPlay(long synthesisNumber, long callTimeMs, int generation) {
-        if (!isCurrent(generation)) {
+    private void streamAndPlay(long synthesisNumber, long callTimeMs, int generation, AudioTrackLease lease) {
+        if (!isCurrent(generation) || lease.isCancelled()) {
+            // A stream was already started for this attempt; clear it so the
+            // cancelled attempt cannot leak native state into the next one.
+            try {
+                nativeStreamClear();
+            } catch (Throwable ignored) {
+                // Instrumentation only.
+            }
             return;
         }
-        AudioTrack track = null;
         short[] chunk = new short[2048];
         long totalSamples = 0;
         int chunks = 0;
-        boolean stopped = false;
         try {
-            track = createAudioTrack();
-            audioTrack = track;
-            track.play();
+            if (!lease.start(this::openTrack)) {
+                Log.i(TAG, "playback: stream cancelled before the first track was opened");
+                return;
+            }
 
             boolean firstWrite = true;
-            while (isCurrent(generation)) {
+            while (isCurrent(generation) && !lease.isCancelled()) {
                 float[] samples = nativeStreamNext();
                 if (samples == null) {
                     break;
@@ -496,13 +511,15 @@ public final class KokoroLocalTtsEngine implements LocalTtsEngine {
                 int leadSilence = leadingSilenceSamples(samples);
                 int skipSamples = trimLeadingSilence(leadSilence, chunks == 1);
                 totalSamples += samples.length - skipSamples;
-                for (int offset = skipSamples; offset < samples.length && isCurrent(generation); offset += chunk.length) {
+                for (int offset = skipSamples;
+                        offset < samples.length && isCurrent(generation) && !lease.isCancelled();
+                        offset += chunk.length) {
                     int count = Math.min(chunk.length, samples.length - offset);
                     for (int i = 0; i < count; i++) {
                         float value = Math.max(-1f, Math.min(1f, samples[offset + i]));
                         chunk[i] = (short) (value * 32767f);
                     }
-                    int written = track.write(chunk, 0, count);
+                    int written = lease.write(chunk, 0, count);
                     if (written < 0) {
                         throw new IllegalStateException("AudioTrack.write failed: " + written);
                     }
@@ -514,11 +531,9 @@ public final class KokoroLocalTtsEngine implements LocalTtsEngine {
                 }
             }
 
-            stopped = !isCurrent(generation);
             if (chunks == 0) {
-                if (isCurrent(generation)) {
+                if (isCurrent(generation) && !lease.isCancelled()) {
                     notifyError("Synthesis returned no audio");
-                    setState(State.READY);
                 }
                 return;
             }
@@ -535,38 +550,28 @@ public final class KokoroLocalTtsEngine implements LocalTtsEngine {
                 });
             }
 
-            if (!stopped) {
-                waitForPlaybackEnd(track, totalSamples, generation);
-                stopped = !isCurrent(generation);
+            if (isCurrent(generation) && !lease.isCancelled()) {
+                waitForPlaybackEnd(lease, totalSamples, generation);
             }
         } catch (Throwable failure) {
             Log.e(TAG, "stream playback failed: " + failure.getMessage(), failure);
-            if (isCurrent(generation)) {
+            if (isCurrent(generation) && !lease.isCancelled()) {
                 notifyError("Synthesis failed: " + failure.getMessage());
-                setState(State.READY);
             }
-            return;
         } finally {
             try {
                 nativeStreamClear();
             } catch (Throwable ignored) {
                 // Instrumentation only.
             }
-            if (audioTrack == track) {
-                audioTrack = null;
-            }
-            if (track != null) {
-                try {
-                    track.stop();
-                } catch (IllegalStateException ignored) {
-                    // Already stopped.
-                }
-                track.release();
-            }
-            if (isCurrent(generation)) {
+            final boolean stopped = !isCurrent(generation) || lease.isCancelled();
+            lease.release();
+            if (!stopped) {
                 setState(State.READY);
             }
-            Log.i(TAG, "playback: finished stopped=" + stopped + " streamChunks=" + chunks);
+            Log.i(TAG, "playback: finished stopped=" + stopped
+                    + " cancelled=" + lease.isCancelled()
+                    + " synthesis=" + synthesisNumber + " streamChunks=" + chunks);
         }
     }
 
@@ -613,33 +618,90 @@ public final class KokoroLocalTtsEngine implements LocalTtsEngine {
                 .build();
     }
 
-    private void waitForPlaybackEnd(AudioTrack track, long totalFrames, int generation) {
+    private AudioTrackLease.Track openTrack() {
+        return new SystemTrack(createAudioTrack());
+    }
+
+    /**
+     * Thin adapter over the platform track. All cancellation, waiting and
+     * exactly-once release bookkeeping lives in {@link AudioTrackLease}, which
+     * is covered by plain JVM tests.
+     */
+    private static final class SystemTrack implements AudioTrackLease.Track {
+        private final AudioTrack track;
+
+        SystemTrack(AudioTrack track) {
+            this.track = track;
+        }
+
+        @Override
+        public void play() {
+            track.play();
+        }
+
+        @Override
+        public int write(short[] buffer, int offset, int count) {
+            return track.write(buffer, offset, count);
+        }
+
+        @Override
+        public int playbackHeadPosition() {
+            return track.getPlaybackHeadPosition();
+        }
+
+        @Override
+        public void pause() {
+            if (track.getPlayState() == AudioTrack.PLAYSTATE_PLAYING) {
+                track.pause();
+            }
+        }
+
+        @Override
+        public void flush() {
+            track.flush();
+        }
+
+        @Override
+        public void stopPlayback() {
+            track.stop();
+        }
+
+        @Override
+        public void release() {
+            track.release();
+        }
+    }
+
+    private void waitForPlaybackEnd(AudioTrackLease lease, long totalFrames, int generation) {
         long deadlineMs = SystemClock.elapsedRealtime() + 5000;
-        while (isCurrent(generation) && track.getPlaybackHeadPosition() < totalFrames && SystemClock.elapsedRealtime() < deadlineMs) {
+        while (isCurrent(generation) && !lease.isCancelled()
+                && lease.playbackHeadPosition() < totalFrames
+                && SystemClock.elapsedRealtime() < deadlineMs) {
             SystemClock.sleep(20);
         }
     }
 
-    private void playSamples(float[] samples, long callTimeMs, int generation) {
-        if (!isCurrent(generation)) {
+    private void playSamples(float[] samples, long callTimeMs, int generation, AudioTrackLease lease) {
+        if (!isCurrent(generation) || lease.isCancelled()) {
             return;
         }
-        AudioTrack track = null;
-        boolean stopped = false;
         try {
-            track = createAudioTrack();
-            audioTrack = track;
-            track.play();
+            if (!lease.start(this::openTrack)) {
+                Log.i(TAG, "playback: cancelled before the first track was opened");
+                return;
+            }
 
             short[] chunk = new short[2048];
             boolean firstWrite = true;
-            for (int offset = 0; offset < samples.length && isCurrent(generation); offset += chunk.length) {
+            for (int offset = 0;
+                    offset < samples.length && isCurrent(generation) && !lease.isCancelled();
+                    offset += chunk.length) {
                 int count = Math.min(chunk.length, samples.length - offset);
                 for (int i = 0; i < count; i++) {
                     float value = Math.max(-1f, Math.min(1f, samples[offset + i]));
                     chunk[i] = (short) (value * 32767f);
                 }
-                int written = track.write(chunk, 0, count);
+                int written = lease.write(chunk, 0, count);
                 if (written < 0) {
                     throw new IllegalStateException("AudioTrack.write failed: " + written);
                 }
@@ -648,34 +710,22 @@ public final class KokoroLocalTtsEngine implements LocalTtsEngine {
                     Log.i(TAG, "playback: first audio buffer written " + (SystemClock.elapsedRealtime() - callTimeMs) + "ms after speak()");
                 }
             }
-            stopped = !isCurrent(generation);
-            if (!stopped) {
-                waitForPlaybackEnd(track, samples.length, generation);
-                stopped = !isCurrent(generation);
+            if (isCurrent(generation) && !lease.isCancelled()) {
+                waitForPlaybackEnd(lease, samples.length, generation);
             }
         } catch (Throwable failure) {
             Log.e(TAG, "playback failed: " + failure.getMessage(), failure);
-            if (isCurrent(generation)) {
+            if (isCurrent(generation) && !lease.isCancelled()) {
                 notifyError("Playback failed: " + failure.getMessage());
-                setState(State.READY);
             }
-            return;
         } finally {
-            if (audioTrack == track) {
-                audioTrack = null;
-            }
-            if (track != null) {
-                try {
-                    track.stop();
-                } catch (IllegalStateException ignored) {
-                    // Already stopped.
-                }
-                track.release();
-            }
-            if (isCurrent(generation)) {
+            final boolean stopped = !isCurrent(generation) || lease.isCancelled();
+            lease.release();
+            if (!stopped) {
                 setState(State.READY);
             }
-            Log.i(TAG, "playback: finished stopped=" + stopped);
+            Log.i(TAG, "playback: finished stopped=" + stopped
+                    + " cancelled=" + lease.isCancelled());
         }
     }
 

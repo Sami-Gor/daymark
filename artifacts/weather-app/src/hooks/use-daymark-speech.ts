@@ -5,6 +5,7 @@ import { App as CapacitorApp } from '@capacitor/app';
 
 import { DaymarkVoice } from '@/lib/daymark-voice';
 import type { SpeechEngine } from '@/lib/speech-engine';
+import { createSpeechLifecycle } from '@/lib/speech-lifecycle';
 import { createSpeechRouter } from '@/lib/speech-router';
 import { initialSpeechUiState, reduceSpeechUi } from '@/lib/speech-ui-state';
 
@@ -15,6 +16,13 @@ import { initialSpeechUiState, reduceSpeechUi } from '@/lib/speech-ui-state';
  * Spanish narration use the bundled Kokoro engine with locale-specific
  * phonemisation and voices. There is intentionally no Android system-TTS or
  * browser fallback.
+ *
+ * Backgrounding the app cancels narration. Android can deliver several
+ * lifecycle signals for one transition (appStateChange + pause, sometimes
+ * repeated, plus the native onPause path), so every signal goes through
+ * createSpeechLifecycle, which cancels at most once per utterance. A native
+ * cancellation resolves speak() with a cancelled outcome and therefore shows
+ * as "stopped", never as a normal finish.
  */
 export function useDaymarkSpeech() {
   const androidNative = Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
@@ -31,7 +39,7 @@ export function useDaymarkSpeech() {
               };
             },
             speak: async (text, lang, segments) => {
-              await DaymarkVoice.speak({ text, lang, segments });
+              return DaymarkVoice.speak({ text, lang, segments });
             },
             stop: async () => {
               await DaymarkVoice.stop();
@@ -45,6 +53,15 @@ export function useDaymarkSpeech() {
   const [ui, dispatch] = useReducer(reduceSpeechUi, initialSpeechUiState);
   const [engine, setEngine] = useState<SpeechEngine | null>(null);
   const [errorCode, setErrorCode] = useState('');
+
+  const lifecycle = useMemo(
+    () =>
+      createSpeechLifecycle({
+        stop: () => router?.stop(),
+        onCancelled: () => dispatch({ type: 'stopped' }),
+      }),
+    [router],
+  );
 
   // The native engine reports when synthesis actually starts, which moves the
   // UI out of the "Preparing voice…" state.
@@ -72,33 +89,42 @@ export function useDaymarkSpeech() {
     };
   }, [androidNative]);
 
+  // Unmounting must never leave native audio playing.
   useEffect(() => () => router?.stop(), [router]);
 
-  // Narration must not continue when the Android app is backgrounded.
+  // Narration must not continue when the Android app is backgrounded. Both
+  // signals are registered because Android fires both on Home; the lifecycle
+  // controller makes the duplicate harmless.
   useEffect(() => {
     if (!androidNative) return;
     let active = true;
-    let handle: PluginListenerHandle | undefined;
+    let stateHandle: PluginListenerHandle | undefined;
+    let pauseHandle: PluginListenerHandle | undefined;
     void CapacitorApp.addListener('appStateChange', ({ isActive }) => {
-      if (!isActive) {
-        router?.stop();
-        dispatch({ type: 'stopped' });
-      }
+      if (active) lifecycle.handleAppStateChange(isActive);
     }).then((created) => {
-      if (active) handle = created;
+      if (active) stateHandle = created;
+      else void created.remove();
+    }).catch(() => undefined);
+    void CapacitorApp.addListener('pause', () => {
+      if (active) lifecycle.handleAppStateChange(false);
+    }).then((created) => {
+      if (active) pauseHandle = created;
       else void created.remove();
     }).catch(() => undefined);
     return () => {
       active = false;
-      void handle?.remove();
+      void stateHandle?.remove();
+      void pauseHandle?.remove();
     };
-  }, [androidNative, router]);
+  }, [androidNative, lifecycle]);
 
   const speak = useCallback(
     (text: string, lang?: string) => {
       const spoken = text?.trim();
       if (!router || !spoken) return false;
       setErrorCode('');
+      lifecycle.begin();
       void router.speak(spoken, lang, {
         onEngine: (selection) => {
           setEngine(selection.engine);
@@ -106,22 +132,41 @@ export function useDaymarkSpeech() {
             dispatch({ type: 'speakStarted', engine: 'kokoro' });
           }
         },
-        onEnd: () => dispatch({ type: 'finished' }),
+        onEnd: () => {
+          lifecycle.complete();
+          dispatch({ type: 'finished' });
+        },
+        onCancelled: () => {
+          // Cancelled is not finished: return to idle without an announcement.
+          lifecycle.complete();
+          dispatch({ type: 'stopped' });
+        },
         onError: (reason) => {
+          lifecycle.complete();
           setErrorCode(reason ?? '');
           dispatch({ type: 'failed' });
         },
+      }).catch(() => {
+        lifecycle.complete();
+        setErrorCode('native-failed');
+        dispatch({ type: 'failed' });
       });
       return true;
     },
-    [router],
+    [router, lifecycle],
   );
 
   const stop = useCallback(() => {
-    router?.stop();
     setErrorCode('');
+    if (lifecycle.isActive()) {
+      lifecycle.cancel();
+      return;
+    }
+    // Defensive: the native side may have cancelled first (audio focus loss,
+    // onPause). Stopping an idle router is a no-op for native audio.
+    router?.stop();
     dispatch({ type: 'stopped' });
-  }, [router]);
+  }, [router, lifecycle]);
 
   return {
     supported: router?.supported() ?? false,
