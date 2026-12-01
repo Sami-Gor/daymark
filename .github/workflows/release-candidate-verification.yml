@@ -132,7 +132,7 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
@@ -195,7 +195,7 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
@@ -245,7 +245,7 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
@@ -405,7 +405,7 @@ jobs:
           test -z "$(git status --porcelain --untracked-files=no)" || { echo "::error::candidate checkout has tracked modifications"; git status --porcelain; exit 1; }
           { echo "### Candidate checkout"; echo "- requested: $expected"; echo "- actual: $actual"; echo "- tree: $(git rev-parse 'HEAD^{tree}')"; } >> "$GITHUB_STEP_SUMMARY"
       - name: Set up Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
@@ -467,7 +467,7 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
