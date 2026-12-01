@@ -24,6 +24,27 @@ const SEGMENT_TARGETS = {
   HARD_MAX,
 } as const;
 
+export type NarrationLanguage = 'en' | 'fr' | 'es';
+
+/** Locale base tag for segmentation; unknown/blank defaults to English. */
+export function narrationLanguage(lang?: string): NarrationLanguage {
+  const base = (lang ?? '').trim().toLowerCase().split(/[-_]/, 1)[0];
+  return base === 'fr' || base === 'es' ? base : 'en';
+}
+
+/**
+ * Safe conjunction boundaries per narration language. English keeps its
+ * existing set; French and Spanish add the same low-priority fallback for
+ * clauses that have no punctuation. Matching is case-insensitive and requires
+ * surrounding whitespace, so words such as "et" inside another token are not
+ * split.
+ */
+const CONJUNCTIONS: Record<NarrationLanguage, RegExp> = {
+  en: /\s(and|but|while|although|because|so)\s/gi,
+  fr: /\s(et|mais|pendant que|bien que|parce que|car|donc|alors que)\s/gi,
+  es: /\s(y|pero|mientras que|aunque|porque|así que|pues)\s/gi,
+};
+
 const TTS_ABBREVIATIONS = new Set([
   'mr',
   'mrs',
@@ -53,6 +74,24 @@ const TTS_ABBREVIATIONS = new Set([
   'ca',
   'vol',
   'sec',
+  // French and Spanish titles/abbreviations. The dot-protection pass is
+  // language-neutral; an abbreviation from one language is harmless in the
+  // others because it only prevents a split after that exact token.
+  'mme',
+  'mmes',
+  'pr',
+  'env',
+  'apr',
+  'art',
+  'sr',
+  'sra',
+  'srta',
+  'dra',
+  'num',
+  'aprox',
+  'pag',
+  'p',
+  'ex',
 ]);
 
 type Boundary = {
@@ -97,7 +136,7 @@ function isProtectedDot(text: string, index: number): boolean {
   return word.length === 1 && /[A-Z]/.test(word);
 }
 
-function findBoundaries(text: string): Boundary[] {
+function findBoundaries(text: string, lang: NarrationLanguage): Boundary[] {
   const boundaries: Boundary[] = [];
   for (let i = 0; i < text.length; i += 1) {
     const char = text[i];
@@ -139,7 +178,7 @@ function findBoundaries(text: string): Boundary[] {
     }
   }
 
-  const conjunction = /\s(and|but|while|although|because|so)\s/gi;
+  const conjunction = new RegExp(CONJUNCTIONS[lang].source, 'gi');
   let match: RegExpExecArray | null;
   while ((match = conjunction.exec(text)) !== null) {
     boundaries.push({ index: match.index, priority: 4 });
@@ -168,17 +207,19 @@ function pickNext(boundaries: Boundary[]): number | null {
   return wider.length > 0 ? wider[0].index : null;
 }
 
-export function segmentForSpeech(text: string): string[] {
+export function segmentForSpeech(text: string, lang?: string): string[] {
   if (typeof text !== 'string' || text.length === 0) {
     return [];
   }
 
+  const language = narrationLanguage(lang);
   const segments: string[] = [];
   let remaining = text;
   let first = true;
 
   while (remaining.length > (first ? MIN_FIRST + MIN : PREFERRED_MAX)) {
-    const chosen = first ? pickFirst(findBoundaries(remaining)) : pickNext(findBoundaries(remaining));
+    const boundaries = findBoundaries(remaining, language);
+    const chosen = first ? pickFirst(boundaries) : pickNext(boundaries);
     if (chosen === null || remaining.length - chosen < MIN) {
       break;
     }

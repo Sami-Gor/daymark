@@ -21,18 +21,20 @@ import io.github.sami_gor.daymark.voice.BuildConfig;
 /**
  * Kokoro (pguso/kokoro) implementation of {@link LocalTtsEngine}.
  *
- * The 92 MB quantized model and the English, French and Latin American
- * Spanish voice packs ship as APK assets; on first initialization they are
- * copied into the app's files directory because Kokoro loads them from paths.
- * Synthesis runs through a minimal Rust JNI bridge (libkokoro_jni.so) with
- * ONNX Runtime statically linked; nothing is downloaded at runtime.
+ * <p>This is the genuine Kokoro engine, not Piper. The 92 MB quantized Kokoro
+ * model and the English, French and Latin American Spanish voice packs ship as
+ * APK assets; on first initialization they are copied into the app's files
+ * directory because Kokoro loads them from paths. Synthesis runs through a
+ * minimal Rust JNI bridge (libkokoro_jni.so) with ONNX Runtime statically
+ * linked; nothing is downloaded at runtime.
  *
- * English keeps the bm_fable voice and Misaki G2P, with the bundled
- * in-process espeak-ng OOV fallback and its compiled data assets. French and
- * Spanish use piper-plus-g2p 0.5.3 and the ff_siwis/em_alex voice packs. That
- * is a debug POC only: release builds compile
- * {@code MULTILINGUAL_NARRATION = false}, materialise only bm_fable and reject
- * French/Spanish before synthesis.
+ * <p>English keeps the bm_fable voice and Misaki G2P, with the bundled
+ * in-process espeak-ng OOV fallback and its compiled data assets (English G2P
+ * ownership is separate). French and Spanish use the MIT-licensed
+ * piper-plus-g2p 0.5.3 phonemiser and the ff_siwis/em_alex Kokoro voice packs;
+ * their prephonemised path does not invoke espeak-ng. Both release and debug
+ * builds compile {@code MULTILINGUAL_NARRATION = true} and materialise all
+ * three voices; {@code false} remains an English-only rollback configuration.
  */
 public final class KokoroLocalTtsEngine implements LocalTtsEngine {
 

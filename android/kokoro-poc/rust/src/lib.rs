@@ -12,9 +12,11 @@
  * Kokoro's KokoroTts::new() loads the model and every <voice>.bin in the
  * voices directory from files inside the app's files directory. English uses
  * Misaki with the bundled in-process espeak-ng OOV fallback (no espeak-ng
- * executable); French and Spanish use piper-plus-g2p 0.5.3 and
- * the explicit PUA-to-Kokoro adapter. Everything runs offline. Logs use the
- * Rust `log` crate and are surfaced in logcat under DaymarkKokoroTts.
+ * executable); French and Spanish use the MIT-licensed piper-plus-g2p 0.5.3
+ * phonemiser and the explicit PUA-to-Kokoro adapter, so their path does not
+ * invoke espeak-ng. Both locales are production capabilities; the engine is
+ * Kokoro, not Piper. Everything runs offline. Logs use the Rust `log` crate
+ * and are surfaced in logcat under DaymarkKokoroTts.
  */
 use futures::StreamExt;
 use jni::objects::{JClass, JString};
@@ -435,6 +437,7 @@ pub extern "system" fn Java_io_github_sami_1gor_daymark_tts_KokoroLocalTtsEngine
 
 #[cfg(test)]
 mod tests {
+    use super::SAMPLE_RATE;
     use std::path::Path;
 
     /// Regression: English OOV text must be phonemised by the bundled
@@ -457,5 +460,137 @@ mod tests {
         let ipa = kokoro_en::g2p("eBook", false).expect("English OOV G2P");
         assert!(!ipa.contains('❓'), "degraded Misaki-only output: {ipa}");
         assert!(ipa.contains('ʊ'), "espeak-ng OOV phones missing: {ipa}");
+    }
+
+    /// Host-only runtime evidence for French/Spanish narration.
+    ///
+    /// This is the production pipeline without the JNI/Android layer: the
+    /// same piper-plus-g2p phonemiser, then Kokoro's prephonemised synthesis
+    /// with the packaged ff_siwis/em_alex voice packs.
+    ///
+    /// Run explicitly:
+    ///   DAYMARK_KOKORO_MODEL=.../model_quantized.onnx \
+    ///   DAYMARK_KOKORO_VOICES=.../voices \
+    ///   DAYMARK_EVIDENCE_DIR=... \
+    ///   cargo test --release -- --ignored --nocapture multilingual_synthesis_is_audible
+    #[test]
+    #[ignore = "host evidence: requires the downloaded Kokoro model and voice packs"]
+    fn multilingual_synthesis_is_audible() {
+        use kokoro_en::{KokoroTts, Voice};
+        use std::path::PathBuf;
+
+        let model = std::env::var("DAYMARK_KOKORO_MODEL")
+            .expect("DAYMARK_KOKORO_MODEL must point at model_quantized.onnx");
+        let voices = std::env::var("DAYMARK_KOKORO_VOICES")
+            .expect("DAYMARK_KOKORO_VOICES must point at the directory containing the .bin voices");
+        let evidence_dir = std::env::var("DAYMARK_EVIDENCE_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| {
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("target/evidence")
+            });
+        std::fs::create_dir_all(&evidence_dir).expect("create evidence dir");
+
+        // Quantized models cannot use the macOS CoreML provider; force CPU so
+        // the host result reflects the Android execution provider.
+        std::env::set_var("KOKORO_ORT_PROVIDER", "cpu");
+
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .expect("tokio runtime");
+        let tts = runtime
+            .block_on(KokoroTts::new(&model, &voices))
+            .expect("load Kokoro model and voice packs");
+
+        let cases = [
+            (
+                "fr-FR",
+                "ff_siwis",
+                "Il fait douze degrés à Paris, le ciel est dégagé et le vent souffle doucement cet après-midi.",
+            ),
+            (
+                "es-ES",
+                "em_alex",
+                "Hace doce grados en Madrid, el cielo está despejado y el viento sopla suave por la tarde.",
+            ),
+        ];
+
+        for (lang, voice, text) in cases {
+            let ipa = crate::piper_g2p::phonemize(lang, text).expect("multilingual G2P");
+            assert!(
+                ipa.chars().count() > 10,
+                "{lang}: unexpectedly short IPA {ipa:?}"
+            );
+            let (samples, _took) = runtime
+                .block_on(tts.synth_phonemes(&ipa, Voice::new(voice)))
+                .unwrap_or_else(|error| panic!("{lang}: Kokoro synthesis failed: {error}"));
+
+            // 0.5 s is a deliberately loose floor: the sentences above are
+            // several seconds at 24 kHz, so a truncated/empty engine fails.
+            assert!(
+                samples.len() >= SAMPLE_RATE / 2,
+                "{lang}: only {} samples",
+                samples.len()
+            );
+            let mut sum_squares = 0.0f64;
+            let mut peak = 0.0f32;
+            for sample in &samples {
+                assert!(sample.is_finite(), "{lang}: non-finite sample");
+                let value = *sample as f64;
+                sum_squares += value * value;
+                peak = peak.max(sample.abs());
+            }
+            let rms = (sum_squares / samples.len() as f64).sqrt();
+            assert!(rms > 0.005, "{lang}: output is effectively silent (rms={rms})");
+            assert!(peak > 0.01, "{lang}: output has no signal (peak={peak})");
+
+            let duration_ms = samples.len() * 1000 / SAMPLE_RATE;
+            let wav = evidence_dir.join(format!("kokoro-{voice}.wav"));
+            write_pcm16_wav(&wav, &samples).expect("write evidence WAV");
+            let wav_bytes = std::fs::read(&wav).expect("read evidence WAV");
+            println!(
+                "EVIDENCE {{\"lang\":\"{lang}\",\"engine\":\"kokoro\",\"voice\":\"{voice}\",\"ipa_chars\":{},\"samples\":{},\"duration_ms\":{},\"rms\":{:.6},\"peak\":{:.6},\"wav\":\"{}\",\"wav_bytes\":{},\"fnv1a64\":\"{:016x}\"}}",
+                ipa.chars().count(),
+                samples.len(),
+                duration_ms,
+                rms,
+                peak,
+                wav.display(),
+                wav_bytes.len(),
+                fnv1a64(&wav_bytes),
+            );
+        }
+    }
+
+    fn fnv1a64(bytes: &[u8]) -> u64 {
+        let mut hash = 0xcbf29ce484222325u64;
+        for byte in bytes {
+            hash ^= u64::from(*byte);
+            hash = hash.wrapping_mul(0x100000001b3);
+        }
+        hash
+    }
+
+    fn write_pcm16_wav(path: &Path, samples: &[f32]) -> std::io::Result<()> {
+        let data_bytes = (samples.len() * 2) as u32;
+        let mut out = Vec::with_capacity(44 + data_bytes as usize);
+        out.extend_from_slice(b"RIFF");
+        out.extend_from_slice(&(36 + data_bytes).to_le_bytes());
+        out.extend_from_slice(b"WAVEfmt ");
+        out.extend_from_slice(&16u32.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes()); // PCM
+        out.extend_from_slice(&1u16.to_le_bytes()); // mono
+        out.extend_from_slice(&(SAMPLE_RATE as u32).to_le_bytes());
+        out.extend_from_slice(&(SAMPLE_RATE as u32 * 2).to_le_bytes());
+        out.extend_from_slice(&2u16.to_le_bytes());
+        out.extend_from_slice(&16u16.to_le_bytes());
+        out.extend_from_slice(b"data");
+        out.extend_from_slice(&data_bytes.to_le_bytes());
+        for sample in samples {
+            let value = (sample.clamp(-1.0, 1.0) * 32767.0) as i16;
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        std::fs::write(path, out)
     }
 }

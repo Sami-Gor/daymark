@@ -26,5 +26,25 @@ for (const name of ['THIRD-PARTY-NOTICES.md', 'Apache-2.0.txt', 'MULTILINGUAL-VO
   const entry = prefix + 'assets/licenses/' + name;
   if (!list.includes(entry)) { console.error('MISSING ' + entry); failed = true; } else console.log('OK ' + entry);
 }
+
+// The Kokoro JNI library is built for arm64-v8a only. Ship no other ABI and
+// require the engine plus its statically linked ONNX Runtime to be present.
+const nativeLibs = list.filter((entry) => entry.startsWith(prefix + 'lib/') && entry.endsWith('.so'));
+if (nativeLibs.length === 0) {
+  console.error('MISSING native libraries under ' + prefix + 'lib/');
+  failed = true;
+}
+for (const entry of nativeLibs) {
+  if (!entry.startsWith(prefix + 'lib/arm64-v8a/')) {
+    console.error('UNEXPECTED ABI ' + entry);
+    failed = true;
+  }
+}
+for (const required of ['libkokoro_jni.so', 'libonnxruntime.so']) {
+  const entry = prefix + 'lib/arm64-v8a/' + required;
+  if (!list.includes(entry)) { console.error('MISSING ' + entry); failed = true; } else console.log('OK ' + entry);
+}
+console.log('ABIs: ' + [...new Set(nativeLibs.map((entry) => entry.split('/')[prefix ? 2 : 1]))].join(','));
+
 if (failed) process.exit(1);
-console.log('PASS multilingual narration package assets/licences');
+console.log('PASS multilingual narration package assets/licences/native ABI');

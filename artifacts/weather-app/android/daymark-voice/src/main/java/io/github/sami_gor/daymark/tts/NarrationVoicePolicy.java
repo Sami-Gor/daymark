@@ -7,13 +7,24 @@ import java.util.List;
 /**
  * Pure voice-selection policy for the bundled Kokoro engine.
  *
- * <p>Production releases are English-only. French and Spanish narration is a
- * debug-POC capability, gated by the {@code BuildConfig.MULTILINGUAL_NARRATION}
- * flag at the call site. Keeping the rules in a plain Java class means the JVM
- * tests can pin both the debug and release behaviour without loading the JNI
- * library or an Android context.
+ * <p>V2.5 production narration is offline and supports English, French and
+ * Latin American Spanish. The engine is <b>Kokoro</b> (Apache-2.0 runtime and
+ * model); it is not Piper. French and Spanish use {@code ff_siwis} and
+ * {@code em_alex} respectively, with the MIT-licensed {@code piper-plus-g2p}
+ * phonemiser compiled into the native library. English keeps its existing
+ * {@code bm_fable} path and English G2P ownership.
+ *
+ * <p>{@code MULTILINGUAL_NARRATION} is a build-time rollback switch, not a
+ * production capability gate: both release and debug builds compile it to
+ * {@code true}. Passing {@code false} models the English-only rollback build
+ * and must reject French/Spanish before synthesis. Keeping the rules in a
+ * plain Java class means JVM tests can pin both configurations without loading
+ * the JNI library or an Android context.
  */
 public final class NarrationVoicePolicy {
+
+    /** Stable engine identifier for tests and documentation. */
+    public static final String ENGINE_NAME = "kokoro";
 
     public static final String ENGLISH_VOICE = "bm_fable";
     public static final String FRENCH_VOICE = "ff_siwis";
@@ -36,11 +47,24 @@ public final class NarrationVoicePolicy {
         return lang.trim().toLowerCase().split("[-_]", 2)[0];
     }
 
+    /** True when the locale has a bundled production voice. */
+    public static boolean isSupportedLanguage(String lang) {
+        switch (languageBase(lang)) {
+            case "en":
+            case "fr":
+            case "es":
+                return true;
+            default:
+                return false;
+        }
+    }
+
     /**
      * Voice for a narration locale.
      *
-     * @param multilingualNarration release builds pass {@code false}; debug
-     *                              POC builds pass {@code true}.
+     * @param multilingualNarration {@code true} in every resource build;
+     *                              {@code false} only models the English-only
+     *                              rollback configuration.
      * @return the voice name, or {@code null} when this build must not narrate
      *         the locale.
      */
@@ -51,6 +75,8 @@ public final class NarrationVoicePolicy {
             case "fr":
                 return multilingualNarration ? FRENCH_VOICE : null;
             case "es":
+                // es-ES is deliberately served by the Latin American seseo
+                // voice; the interface locale does not select Castilian /θ/.
                 return multilingualNarration ? SPANISH_VOICE : null;
             default:
                 return null;
@@ -60,14 +86,14 @@ public final class NarrationVoicePolicy {
     /**
      * Voices the engine should materialise from its packaged assets.
      *
-     * <p>A release build must never copy, or depend on, the multilingual voice
-     * files, even if one was accidentally left in the APK.
+     * <p>Both production and rollback configurations must ignore any voice
+     * file left in the APK that is not selected here.
      */
     public static List<String> packagedVoices(boolean multilingualNarration) {
         return multilingualNarration ? MULTILINGUAL : ENGLISH_ONLY;
     }
 
-    /** True for the French/Spanish voices that are debug-POC only. */
+    /** True for the French/Spanish voices added by multilingual narration. */
     public static boolean isMultilingualVoice(String voiceName) {
         return FRENCH_VOICE.equals(voiceName) || SPANISH_VOICE.equals(voiceName);
     }

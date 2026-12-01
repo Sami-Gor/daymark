@@ -19,13 +19,14 @@ assets/licenses/THIRD-PARTY-NOTICES.md
 assets/licenses/Apache-2.0.txt
 ```
 
-Debug POC builds additionally package
+All builds additionally package
 `assets/licenses/MULTILINGUAL-VOICE-NOTICE.txt`, which carries the French and
-Spanish voice attribution. `:app:generateLicenseAssets` copies the tracked
-files into the build; `:app:verifyDebugPackagedLicenses`,
-`:app:verifyReleasePackagedLicenses` and `:app:verifyReleaseBundleContents`
-open the actual APK/AAB and fail the build if the notices are absent. Those
-tests inspect the archive, not the source tree.
+Spanish voice attribution. The tracked files live under
+`android/app/src/main/assets/licenses/` and are merged into the APK/AAB by
+the Android Gradle Plugin. To check a built archive rather than the source
+tree, `artifacts/weather-app/android/scripts/verify-narration-package.mjs`
+opens the APK/AAB and fails if a notice or one of the four pinned Kokoro
+assets is missing or has the wrong SHA-256.
 
 | Component | Version | Licence | Redistributed in | Notes |
 |---|---|---|---|---|
@@ -208,7 +209,7 @@ Community repository; Daymark does not modify the voice bytes.
 The full Apache License 2.0 text is kept in
 [`licenses/Apache-2.0.txt`](licenses/Apache-2.0.txt) and is packaged with every
 APK/AAB. It covers the sherpa-onnx runtime, the patched sherpa-onnx AAR, the
-pguso/kokoro runtime, the `em_alex` debug-POC voice, the AndroidX/Google
+pguso/kokoro runtime, the `em_alex` Spanish voice, the AndroidX/Google
 libraries and `class-variance-authority`.
 
 ### ONNX Runtime — MIT

@@ -4,6 +4,7 @@ import {
   LOCALES,
   LOCALE_STORAGE_KEY,
   SPEECH_LANGS,
+  TTS_LANGS,
   detectLocale,
   formatDecimal,
   formatPercent,
@@ -45,6 +46,13 @@ describe('locale detection and fallback', () => {
 
   it('documents speech language tags', () => {
     expect(SPEECH_LANGS).toEqual({ en: 'en-GB', fr: 'fr-FR', es: 'es-ES' });
+  });
+
+  it('maps every interface locale to a narration language', () => {
+    expect(TTS_LANGS).toEqual({ en: 'en-GB', fr: 'fr-FR', es: 'es-ES' });
+    // Recognition and narration currently share tags; keep the explicit
+    // narration map so a future recognition change cannot silently reroute TTS.
+    expect(TTS_LANGS).toEqual(SPEECH_LANGS);
   });
 });
 

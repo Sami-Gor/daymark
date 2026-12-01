@@ -1,29 +1,25 @@
 /*
  * Pure engine-selection rules for Daymark narration.
  *
- * V2.1 narration is Android-only and offline:
+ * V2.5 narration is Android-only and offline:
  * - English uses the bundled Kokoro engine and the existing bm_fable path.
  * - French uses the bundled Kokoro engine and ff_siwis.
  * - Spanish uses the bundled Kokoro engine and em_alex with Latin American
  *   Spanish phonemisation.
  * - The web/PWA demo has no narration or speech-synthesis path.
  *
+ * The engine is Kokoro (Apache-2.0), not Piper. French and Spanish G2P is the
+ * MIT-licensed piper-plus-g2p compiled into the same native library; no
+ * espeak-ng/GPL phonemiser is used for those locales.
+ *
  * Returning `unavailable` is intentional: callers must surface an explicit
  * message rather than falling back to browser speech or Android system TTS.
- *
- * French and Spanish are a debug-POC capability only. The gate below keys on
- * the installed Android application ID, which the build asserts per variant:
- * debug is `...pocmultilingual`, release is `io.github.sami_gor.daymark`.
- * That makes the check work for the production-built web bundle that ships in
- * both variants, unlike `import.meta.env.DEV`. It fails closed when the ID is
- * unknown. The native plugin/release gate remains authoritative as well.
+ * All three selected interface locales are production-supported; the native
+ * plugin still fails closed if a voice asset is missing or invalid.
  */
 
 export type SpeechEngine = 'kokoro' | 'unavailable';
 export type SpeechLocale = 'en' | 'fr' | 'es';
-
-/** Debug POC application ID asserted by android/app/build.gradle. */
-export const POC_MULTILINGUAL_APPLICATION_ID = 'io.github.sami_gor.daymark.pocmultilingual';
 
 export type SpeechSelectionInputs = {
   isNativePlatform: boolean;

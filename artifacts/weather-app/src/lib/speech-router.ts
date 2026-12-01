@@ -160,7 +160,7 @@ export function createSpeechRouter(
       const narration = normalizeNarrationText(spoken, lang);
       let segments: string[] | undefined;
       try {
-        const plan = segmentForSpeech(narration);
+        const plan = segmentForSpeech(narration, lang);
         segments = plan.length > 1 ? plan : undefined;
       } catch (error) {
         console.warn('DaymarkSpeech segmentation failed; using whole-text synthesis', error);

@@ -122,4 +122,42 @@ describe('segmentForSpeech', () => {
       assertNoLoss(text, segmentForSpeech(text));
     }
   });
+
+  it('splits French narration at French conjunctions', () => {
+    const text =
+      'À Paris, il fait douze degrés cet après-midi et le ciel reste dégagé, mais le vent souffle doucement sur la ville.';
+    const segments = segmentForSpeech(text, 'fr-FR');
+    expect(segments.length).toBeGreaterThan(1);
+    assertNoLoss(text, segments);
+    expect(segments.some((segment) => segment.includes(' et ') || segment.startsWith(' et '))).toBe(true);
+  });
+
+  it('splits Spanish narration at Spanish conjunctions', () => {
+    const text =
+      'En Madrid hace doce grados esta tarde y el cielo está despejado, aunque el viento sopla suave y puede llover más tarde.';
+    const segments = segmentForSpeech(text, 'es-ES');
+    expect(segments.length).toBeGreaterThan(1);
+    assertNoLoss(text, segments);
+    expect(segments.some((segment) => segment.includes(' y ') || segment.startsWith(' y '))).toBe(true);
+  });
+
+  it('does not split after a French or Spanish title abbreviation', () => {
+    const french =
+      'M. Dupont annonce que la température restera douce toute la journée, avec un vent léger.';
+    const spanish =
+      'El Sr. García dice que hará sol durante toda la mañana, aunque el viento será fuerte.';
+    const frenchSegments = segmentForSpeech(french, 'fr-FR');
+    expect(frenchSegments[0].startsWith('M. Dupont')).toBe(true);
+    expect(frenchSegments.join('')).toBe(french);
+
+    const spanishSegments = segmentForSpeech(spanish, 'es-ES');
+    expect(spanishSegments[0].startsWith('El Sr. García')).toBe(true);
+    expect(spanishSegments.join('')).toBe(spanish);
+  });
+
+  it('treats unknown narration languages as English segmentation', () => {
+    const text = 'Temperatures will remain mild and light winds will keep conditions comfortable.';
+    expect(segmentForSpeech(text, 'de-DE')).toEqual(segmentForSpeech(text));
+    expect(segmentForSpeech(text, undefined)).toEqual(segmentForSpeech(text, 'en-GB'));
+  });
 });

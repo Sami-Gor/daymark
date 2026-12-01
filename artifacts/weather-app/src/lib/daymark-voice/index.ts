@@ -3,11 +3,11 @@ import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 /*
  * Platform-neutral DaymarkVoice interface.
  *
- * Android implements this over the bundled Kokoro engine. iOS and web have
- * placeholder implementations for now. Android narration uses only this local
- * engine (never the system TTS or browser speech), including French and
- * Spanish in the unreleased POC. Model/voice paths, JNI and Rust details are
- * deliberately not exposed.
+ * Android implements this over the bundled Kokoro engine (Apache-2.0), not
+ * Piper. iOS and web have placeholder implementations for now. Android
+ * narration uses only this local engine (never the system TTS or browser
+ * speech) for English, French and Spanish. Model/voice paths, JNI and Rust
+ * details are deliberately not exposed.
  */
 
 export type DaymarkVoiceState =

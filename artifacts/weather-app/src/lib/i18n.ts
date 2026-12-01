@@ -26,7 +26,10 @@ export const SPEECH_LANGS: Record<Locale, string> = {
   es: 'es-ES',
 };
 
-/* Narration locale; em_alex is requested with the es-ES interface locale. */
+/*
+ * Narration locale. es-ES is intentionally served by the bundled Latin
+ * American Spanish Kokoro voice (em_alex, seseo), not a Castilian voice.
+ */
 export const TTS_LANGS: Record<Locale, string> = {
   en: 'en-GB',
   fr: 'fr-FR',

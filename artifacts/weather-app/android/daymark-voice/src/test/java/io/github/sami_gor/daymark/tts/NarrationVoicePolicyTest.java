@@ -9,17 +9,21 @@ import java.util.List;
 
 import org.junit.Test;
 
+import io.github.sami_gor.daymark.voice.BuildConfig;
+
 /**
  * Plain JVM coverage for {@link NarrationVoicePolicy}.
  *
- * <p>The policy is the compiled-in gate that keeps French/Spanish narration
- * out of production releases while the debug POC keeps it. These tests pin
- * both sides without loading the JNI library or an Android context.
+ * <p>Both production and debug builds compile
+ * {@code MULTILINGUAL_NARRATION = true}, so French and Spanish are production
+ * capabilities. The {@code false} branch models the English-only rollback
+ * configuration and must stay fail-closed. These tests pin both without
+ * loading the JNI library or an Android context.
  */
 public class NarrationVoicePolicyTest {
 
     @Test
-    public void englishIsAvailableInBothBuildTypes() {
+    public void englishIsAvailableInBothConfigurations() {
         assertEquals("bm_fable",
                 NarrationVoicePolicy.voiceForLanguage("en-GB", false));
         assertEquals("bm_fable",
@@ -27,7 +31,7 @@ public class NarrationVoicePolicyTest {
     }
 
     @Test
-    public void releaseRejectsFrenchAndSpanish() {
+    public void englishOnlyRollbackRejectsFrenchAndSpanish() {
         assertNull(NarrationVoicePolicy.voiceForLanguage("fr-FR", false));
         assertNull(NarrationVoicePolicy.voiceForLanguage("es-419", false));
         assertNull(NarrationVoicePolicy.voiceForLanguage("fr", false));
@@ -35,19 +39,34 @@ public class NarrationVoicePolicyTest {
     }
 
     @Test
-    public void debugKeepsFrenchAndSpanish() {
+    public void productionConfigurationKeepsFrenchAndSpanish() {
         assertEquals("ff_siwis",
                 NarrationVoicePolicy.voiceForLanguage("fr-FR", true));
+        assertEquals("ff_siwis",
+                NarrationVoicePolicy.voiceForLanguage("fr-CA", true));
         assertEquals("em_alex",
                 NarrationVoicePolicy.voiceForLanguage("es-419", true));
+        // The es-ES interface locale is served by the Latin American voice.
+        assertEquals("em_alex",
+                NarrationVoicePolicy.voiceForLanguage("es-ES", true));
     }
 
     @Test
-    public void unsupportedLanguagesAreRejectedInBothBuildTypes() {
+    public void unsupportedLanguagesAreRejectedInBothConfigurations() {
         for (boolean multilingual : new boolean[] {false, true}) {
             assertNull(NarrationVoicePolicy.voiceForLanguage("de-DE", multilingual));
             assertNull(NarrationVoicePolicy.voiceForLanguage("ja-JP", multilingual));
+            assertFalse(NarrationVoicePolicy.isSupportedLanguage("de-DE"));
+            assertFalse(NarrationVoicePolicy.isSupportedLanguage("ja-JP"));
         }
+    }
+
+    @Test
+    public void supportedLanguagesMatchTheProductionVoiceSet() {
+        assertTrue(NarrationVoicePolicy.isSupportedLanguage("en-GB"));
+        assertTrue(NarrationVoicePolicy.isSupportedLanguage("fr-FR"));
+        assertTrue(NarrationVoicePolicy.isSupportedLanguage("es-ES"));
+        assertTrue(NarrationVoicePolicy.isSupportedLanguage(null));
     }
 
     @Test
@@ -57,7 +76,7 @@ public class NarrationVoicePolicyTest {
     }
 
     @Test
-    public void releaseMaterialisesOnlyTheEnglishVoice() {
+    public void englishOnlyRollbackMaterialisesOnlyTheEnglishVoice() {
         List<String> voices = NarrationVoicePolicy.packagedVoices(false);
         assertEquals(1, voices.size());
         assertEquals("bm_fable", voices.get(0));
@@ -66,12 +85,24 @@ public class NarrationVoicePolicyTest {
     }
 
     @Test
-    public void debugMaterialisesAllThreeVoices() {
+    public void productionMaterialisesAllThreeVoices() {
         List<String> voices = NarrationVoicePolicy.packagedVoices(true);
         assertEquals(3, voices.size());
         assertTrue(voices.contains("bm_fable"));
         assertTrue(voices.contains("ff_siwis"));
         assertTrue(voices.contains("em_alex"));
+    }
+
+    @Test
+    public void compiledBuildConfigEnablesMultilingualNarration() {
+        // The JVM test variant is the same resource configuration the APK is
+        // built from; a drift back to English-only would fail here.
+        assertTrue(BuildConfig.MULTILINGUAL_NARRATION);
+    }
+
+    @Test
+    public void engineIsIdentifiedAsKokoroNotPiper() {
+        assertEquals("kokoro", NarrationVoicePolicy.ENGINE_NAME);
     }
 
     @Test
