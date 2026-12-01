@@ -224,7 +224,7 @@ scripts/                  workspace tooling
 
 Daymark 2.0.0 has been released for Android. Get it on [Google Play](https://play.google.com/store/apps/details?id=io.github.sami_gor.daymark).
 
-**v2.1 — Coming soon**
+**v2.1 — Released**
 
 Daymark 2.1 brings a smarter, more capable Ask Daymark experience.
 
@@ -234,18 +234,13 @@ Daymark 2.1 brings a smarter, more capable Ask Daymark experience.
 - **Clearer forecast information** — When requested weather data is unavailable, Daymark tells you instead of guessing.
 - **Expanded language understanding** — Improved recognition of weather-related questions in English, French and Spanish.
 
-**v2.5 — Planned**
+**V2.5 → V3.0 — authoritative baseline**
 
-Daymark 2.5 is planned to bring weather directly to your Android home screen with a new native weather widget.
+V2.5 is the release immediately preceding V3.0. V3.0 will use the actual released V2.5 codebase as its baseline; the tag, SHA, version code and signed-artifact details will be recorded when V2.5 is released. PR #102 is not automatically the complete V2.5 foundation; see the authoritative baseline for its current status and scope. Previous V3.0 plans are historical research, not binding specifications. V3.0 requirements will be established through the new remediation and solution-design programme.
 
-- **At-a-glance weather** — See current weather conditions and your selected location without opening the app.
-- **Automatic widget updates** — The widget periodically refreshes its display using the latest forecast data already saved by Daymark.
-- **Offline awareness** — Retains the last successful forecast and indicates when the information may be out of date.
-- **Privacy-first design** — Uses Daymark's existing location and weather data. The widget does not independently request your location or make background weather requests.
+The coordinate-free widget is the preferred direction, subject to V2.5 verification. V3.1 voice-engine lifecycle work remains separate. The free, no-advertising, no-subscription model is unchanged; the business-model investigation is closed.
 
-**v3.0 — On the horizon**
-
-Further ideas are in exploration as Daymark continues to evolve.
+See [DAYMARK-V25-V30-AUTHORITATIVE-BASELINE.md](DAYMARK-V25-V30-AUTHORITATIVE-BASELINE.md) for the single authoritative decision record.
 
 ## Known limitations
 
