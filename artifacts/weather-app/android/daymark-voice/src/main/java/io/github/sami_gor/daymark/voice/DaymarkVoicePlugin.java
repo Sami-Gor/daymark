@@ -121,7 +121,22 @@ public class DaymarkVoicePlugin extends Plugin implements LocalTtsEngine.Listene
         }
         pendingSpeak = call;
         requestAudioFocus();
-        engine.speak(text, lang, segments);
+        startEngineSpeak(text, lang, segments);
+    }
+
+    /**
+     * Starts the engine without letting an unexpected runtime failure escape a
+     * bridge method. The pending request must settle exactly once; an escaped
+     * failure would leave it dangling and settle a later utterance instead.
+     */
+    private void startEngineSpeak(String text, String lang, List<String> segments) {
+        try {
+            engine.speak(text, lang, segments);
+        } catch (RuntimeException failure) {
+            Log.e(TAG, "speak: engine start failed: " + failure.getMessage(), failure);
+            abandonAudioFocus();
+            failPendingSpeak("native-failed");
+        }
     }
 
     private List<String> readSegments(PluginCall call) {
@@ -184,6 +199,16 @@ public class DaymarkVoicePlugin extends Plugin implements LocalTtsEngine.Listene
             // Late event from a shutdown engine.
             return;
         }
+        if ((next == LocalTtsEngine.State.READY || next == LocalTtsEngine.State.STOPPED)
+                && engine.isSpeaking()) {
+            // A worker from a superseded utterance can deliver its terminal
+            // state after the next utterance has already started. The engine
+            // reports SPEAKING for the newer attempt, so this event is stale:
+            // settling it would finish the new request early, or mark it
+            // cancelled while it is still playing.
+            state = LocalTtsEngine.State.SPEAKING;
+            return;
+        }
         state = next;
         JSObject stateEvent = new JSObject();
         stateEvent.put("state", mapState(next));
@@ -199,7 +224,7 @@ public class DaymarkVoicePlugin extends Plugin implements LocalTtsEngine.Listene
             // initialization timeout while it is legitimately playing.
             cancelReadyTimeout();
             requestAudioFocus();
-            engine.speak(text, lang, segments);
+            startEngineSpeak(text, lang, segments);
             return;
         }
         if (next == LocalTtsEngine.State.READY) {

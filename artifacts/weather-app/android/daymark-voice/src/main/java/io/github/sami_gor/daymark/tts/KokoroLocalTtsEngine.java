@@ -362,7 +362,7 @@ public final class KokoroLocalTtsEngine implements LocalTtsEngine {
             }
             if (samples == null || samples.length == 0) {
                 notifyError("Synthesis returned no audio");
-                setState(State.READY);
+                publishReadyIfCurrent(generation);
                 return;
             }
             long audioDurationMs = Math.round(samples.length * 1000.0 / SAMPLE_RATE);
@@ -383,7 +383,7 @@ public final class KokoroLocalTtsEngine implements LocalTtsEngine {
             Log.e(TAG, "synthesis/playback failed: " + failure.getMessage(), failure);
             if (isCurrent(generation) && !lease.isCancelled()) {
                 notifyError("Synthesis failed: " + failure.getMessage());
-                setState(State.READY);
+                publishReadyIfCurrent(generation);
             }
         }
     }
@@ -458,7 +458,7 @@ public final class KokoroLocalTtsEngine implements LocalTtsEngine {
             final boolean stopped = !isCurrent(generation) || lease.isCancelled();
             lease.release();
             if (!stopped) {
-                setState(State.READY);
+                publishReadyIfCurrent(generation);
             }
             Log.i(TAG, "playback: segmented finished stopped=" + stopped
                     + " cancelled=" + lease.isCancelled()
@@ -583,7 +583,7 @@ public final class KokoroLocalTtsEngine implements LocalTtsEngine {
             final boolean stopped = !isCurrent(generation) || lease.isCancelled();
             lease.release();
             if (!stopped) {
-                setState(State.READY);
+                publishReadyIfCurrent(generation);
             }
             Log.i(TAG, "playback: finished stopped=" + stopped
                     + " cancelled=" + lease.isCancelled()
@@ -738,7 +738,7 @@ public final class KokoroLocalTtsEngine implements LocalTtsEngine {
             final boolean stopped = !isCurrent(generation) || lease.isCancelled();
             lease.release();
             if (!stopped) {
-                setState(State.READY);
+                publishReadyIfCurrent(generation);
             }
             Log.i(TAG, "playback: finished stopped=" + stopped
                     + " cancelled=" + lease.isCancelled());
@@ -747,6 +747,16 @@ public final class KokoroLocalTtsEngine implements LocalTtsEngine {
 
     private boolean isCurrent(int generation) {
         return playbackGeneration.isCurrent(generation);
+    }
+
+    /**
+     * Publishes the natural end of an attempt only while that attempt is still
+     * the current one. A worker that finished just as the app was backgrounded,
+     * or just as a new utterance started, must not overwrite the newer
+     * attempt's SPEAKING state nor let the bridge settle the new request early.
+     */
+    private void publishReadyIfCurrent(int generation) {
+        playbackGeneration.publishIfCurrent(generation, () -> setState(State.READY));
     }
 
     private void setState(final State next) {

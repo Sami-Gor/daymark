@@ -43,6 +43,17 @@ describe('createSpeechLifecycle', () => {
     expect(onCancelled).not.toHaveBeenCalled();
   });
 
+  it('treats an explicit stop while idle as a no-op', () => {
+    const { lifecycle, stop, onCancelled } = setup();
+
+    lifecycle.cancel();
+    lifecycle.cancel();
+
+    expect(stop).not.toHaveBeenCalled();
+    expect(onCancelled).not.toHaveBeenCalled();
+    expect(lifecycle.isActive()).toBe(false);
+  });
+
   it('allows a fresh cancellation after resuming and narrating again', () => {
     const { lifecycle, stop, onCancelled } = setup();
 
@@ -65,6 +76,22 @@ describe('createSpeechLifecycle', () => {
 
     expect(stop).toHaveBeenCalledTimes(1);
     expect(onCancelled).toHaveBeenCalledTimes(1);
+  });
+
+  it('a duplicated completion cannot suppress a later background cancellation', () => {
+    const { lifecycle, stop, onCancelled } = setup();
+    lifecycle.begin();
+    lifecycle.complete();
+    lifecycle.complete();
+
+    // A stale terminal callback from the finished utterance must not keep the
+    // lifecycle inactive for the next one, or Home would leave audio playing.
+    lifecycle.begin();
+    lifecycle.handleAppStateChange(false);
+
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(onCancelled).toHaveBeenCalledTimes(1);
+    expect(lifecycle.isActive()).toBe(false);
   });
 
   it('does not turn a cancelled utterance into a completion', () => {

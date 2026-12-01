@@ -3,6 +3,7 @@ package io.github.sami_gor.daymark.tts;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import org.junit.Test;
 
@@ -10,6 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -32,10 +34,18 @@ public class AudioTrackLeaseTest {
         final AtomicInteger releases = new AtomicInteger();
         final CountDownLatch writeEntered = new CountDownLatch(1);
         final CountDownLatch releaseSignal = new CountDownLatch(1);
+        volatile boolean failOnPlay;
+        volatile Runnable duringPlay;
 
         @Override
         public void play() {
             plays.incrementAndGet();
+            if (duringPlay != null) {
+                duringPlay.run();
+            }
+            if (failOnPlay) {
+                throw new IllegalStateException("AudioTrack.play failed");
+            }
         }
 
         @Override
@@ -169,6 +179,73 @@ public class AudioTrackLeaseTest {
         assertEquals(1, track.releases.get());
     }
 
+    /**
+     * A track whose play() call fails must be released once, and the lease must
+     * stay closed so a late worker cannot start audio for the failed attempt.
+     */
+    @Test
+    public void aFailedPlayReleasesTheCandidateExactlyOnceAndRefusesLatePlayback() {
+        final AudioTrackLease lease = new AudioTrackLease();
+        final FakeTrack failing = new FakeTrack();
+        failing.failOnPlay = true;
+
+        try {
+            lease.start(() -> failing);
+            fail("start must propagate the play failure");
+        } catch (IllegalStateException expected) {
+            // The engine treats this as a failed utterance.
+        }
+
+        assertEquals(1, failing.plays.get());
+        assertEquals(1, failing.releases.get());
+        assertEquals(-1, lease.write(new short[4], 0, 4));
+
+        final FakeTrack late = new FakeTrack();
+        assertFalse("a failed start must close the lease", lease.start(() -> late));
+        assertEquals("a closed lease must never play a late track", 0, late.plays.get());
+        assertEquals(1, late.releases.get());
+
+        lease.release();
+        assertEquals(1, failing.releases.get());
+    }
+
+    /**
+     * Cancellation can arrive while play() is still in flight. It must wait for
+     * exactly that one track to start and then stop/release it once, rather than
+     * losing the cancellation or releasing an unstarted candidate.
+     */
+    @Test
+    public void cancellationDuringPlayIsAppliedAfterTheTrackStarts() throws Exception {
+        final AudioTrackLease lease = new AudioTrackLease();
+        final FakeTrack track = new FakeTrack();
+        final CountDownLatch playEntered = new CountDownLatch(1);
+        final CountDownLatch playReleased = new CountDownLatch(1);
+        track.duringPlay = () -> {
+            playEntered.countDown();
+            awaitIgnoringInterrupts(playReleased);
+        };
+
+        final AtomicBoolean started = new AtomicBoolean();
+        Thread starter = new Thread(() -> started.set(lease.start(() -> track)));
+        starter.start();
+        assertTrue("the worker never entered play()", playEntered.await(2, TimeUnit.SECONDS));
+
+        Thread canceller = new Thread(lease::cancel);
+        canceller.start();
+        playReleased.countDown();
+        starter.join(2000);
+        canceller.join(2000);
+
+        assertFalse("the starter must not hang", starter.isAlive());
+        assertFalse("cancel must not wait for synthesis or a blocked write", canceller.isAlive());
+        assertTrue("the start was registered before cancellation was applied", started.get());
+        assertTrue(lease.isCancelled());
+        assertEquals(1, track.plays.get());
+        assertEquals(1, track.stops.get());
+        assertEquals(1, track.releases.get());
+        assertEquals(-1, lease.write(new short[4], 0, 4));
+    }
+
     @Test
     public void writeAfterCancelFailsInsteadOfTouchingADeadTrack() {
         final AudioTrackLease lease = new AudioTrackLease();
@@ -217,6 +294,21 @@ public class AudioTrackLeaseTest {
 
             assertEquals("round " + round, 1, track.releases.get());
             assertEquals("round " + round, 1, track.stops.get());
+        }
+    }
+
+    /**
+     * Stands in for a native call that cannot be interrupted: the test decides
+     * when the parked thread continues.
+     */
+    private static void awaitIgnoringInterrupts(CountDownLatch latch) {
+        while (true) {
+            try {
+                latch.await();
+                return;
+            } catch (InterruptedException ignored) {
+                // Keep waiting: cancellation must not depend on the fake.
+            }
         }
     }
 }

@@ -116,6 +116,7 @@ describe('createSpeechRouter', () => {
     await Promise.resolve(); await Promise.resolve();
     void router.speak('Second.', 'en-GB', secondHandlers);
     await Promise.resolve(); await Promise.resolve();
+    expect(native.stop).not.toHaveBeenCalled();
     first.resolve(); await Promise.resolve(); await Promise.resolve();
     expect(firstHandlers.onEnd).not.toHaveBeenCalled();
     second.resolve(); await Promise.resolve(); await Promise.resolve();
@@ -150,6 +151,52 @@ describe('createSpeechRouter', () => {
     pending.resolve({ completed: false, cancelled: true });
     await Promise.resolve(); await Promise.resolve();
     expect(onEnd).not.toHaveBeenCalled();
+    expect(onCancelled).not.toHaveBeenCalled();
+    expect(router.activeEngine()).toBeNull();
+  });
+
+  it('re-arms cancellation for a new utterance after a stop', async () => {
+    const first = deferred<void>();
+    const second = deferred<void>();
+    const native = makeNative();
+    native.speak.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    const router = createSpeechRouter(android, native);
+    const firstHandlers = { onEnd: vi.fn(), onCancelled: vi.fn() };
+    const secondHandlers = { onEnd: vi.fn(), onCancelled: vi.fn() };
+
+    void router.speak('First.', 'en-GB', firstHandlers);
+    await Promise.resolve(); await Promise.resolve();
+    router.stop();
+    expect(native.stop).toHaveBeenCalledTimes(1);
+
+    void router.speak('Second.', 'en-GB', secondHandlers);
+    await Promise.resolve(); await Promise.resolve();
+    router.stop();
+    expect(native.stop).toHaveBeenCalledTimes(2);
+
+    first.resolve(); await Promise.resolve(); await Promise.resolve();
+    second.resolve(); await Promise.resolve(); await Promise.resolve();
+    expect(firstHandlers.onEnd).not.toHaveBeenCalled();
+    expect(secondHandlers.onEnd).not.toHaveBeenCalled();
+    expect(secondHandlers.onCancelled).not.toHaveBeenCalled();
+    expect(router.activeEngine()).toBeNull();
+  });
+
+  it('ignores a native failure that arrives after the utterance was cancelled', async () => {
+    const pending = deferred<void>();
+    const native = makeNative();
+    native.speak.mockReturnValue(pending.promise);
+    const router = createSpeechRouter(android, native);
+    const onError = vi.fn();
+    const onCancelled = vi.fn();
+
+    void router.speak('Good morning.', 'en-GB', { onError, onCancelled });
+    await Promise.resolve(); await Promise.resolve();
+    router.stop();
+    pending.reject(new Error('AudioTrack.write failed: -4'));
+    await Promise.resolve(); await Promise.resolve();
+
+    expect(onError).not.toHaveBeenCalled();
     expect(onCancelled).not.toHaveBeenCalled();
     expect(router.activeEngine()).toBeNull();
   });
