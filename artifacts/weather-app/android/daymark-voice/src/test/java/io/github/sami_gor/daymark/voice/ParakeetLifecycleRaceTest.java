@@ -464,7 +464,7 @@ public class ParakeetLifecycleRaceTest {
         }
 
         @Override
-        void notifyCaptureEnd(int sessionId, long capturedMs) {
+        void notifyCaptureEnd(int sessionId, long capturedMs, boolean reachedLimit) {
             events.add(Observed.captureEnd(sessionId, capturedMs));
         }
 

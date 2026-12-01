@@ -191,6 +191,7 @@ const fr: Record<TranslationKey, string> = {
   'ask.error.network': 'La saisie vocale n’a pas pu continuer. Réessayez.',
   'ask.error.offlineUnavailable': "La saisie vocale hors ligne n'est pas disponible sur cet appareil. Vous pouvez toujours utiliser Daymark sans la voix.",
   'ask.error.aborted': "L'écoute s'est arrêtée.",
+  'ask.error.timeout': "La reconnaissance vocale a expiré avant de terminer. Touchez Demander à Daymark et réessayez.",
   'ask.error.unknown': "L'écoute s'est arrêtée de façon inattendue. Réessayez.",
 
   'voice.hearToday': 'Écouter aujourd’hui',

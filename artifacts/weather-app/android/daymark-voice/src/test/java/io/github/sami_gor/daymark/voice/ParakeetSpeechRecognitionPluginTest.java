@@ -519,6 +519,58 @@ public class ParakeetSpeechRecognitionPluginTest {
         assertEquals(1, next.effectiveReleases.get());
     }
 
+    // ------------------------------------------------------------------
+    // ASR-03 (V2.5): a capture truncated at the 30 s cap is distinguishable
+    // from one that ended naturally. Additive captureEnd metadata only; the
+    // 30 s cap itself is unchanged.
+    // ------------------------------------------------------------------
+
+    @Test
+    public void anOverLimitCaptureReportsThatTheCapTruncatedIt() {
+        plugin.clock = new SteadyClock(20L);
+        final FakeCaptureDevice device = new FakeCaptureDevice();
+        device.script = new int[2000]; // 40 s of continuous speech
+        Arrays.fill(device.script, 4000);
+        plugin.captureDeviceSupplier = () -> device;
+
+        final RecordingStart start = new RecordingStart();
+        assertNotNull(plugin.beginSession(30, start));
+
+        assertTrue("an over-limit capture must still produce a terminal result",
+                awaitWithin(5_000, () -> sessionEvents(30).stream()
+                        .anyMatch(event -> "result".equals(event.name()))));
+        final CaptureEnd end = captureEnd(30);
+        assertNotNull("captureEnd must be emitted", end);
+        assertTrue("the 30 s cap must be reported as a truncation", end.reachedLimit());
+        assertTrue("capturedMs must stay at the cap, not grow with the 40 s input: "
+                + end.capturedMs(), end.capturedMs() >= 30_000L && end.capturedMs() <= 30_100L);
+        assertEquals(Collections.singletonList("success"), start.outcomes);
+        assertEquals(1, device.effectiveReleases.get());
+    }
+
+    @Test
+    public void aCaptureEndedByTheEndpointReportsNoTruncation() {
+        plugin.clock = new SteadyClock(20L);
+        final FakeCaptureDevice device = new FakeCaptureDevice();
+        // 60 ms of speech (the onset) followed by silence: the endpoint, not
+        // the cap, ends this capture.
+        device.script = new int[] { 4000, 4000, 4000 };
+        plugin.captureDeviceSupplier = () -> device;
+
+        final RecordingStart start = new RecordingStart();
+        assertNotNull(plugin.beginSession(31, start));
+
+        assertTrue("the endpoint-ended capture must produce a result",
+                awaitWithin(5_000, () -> sessionEvents(31).stream()
+                        .anyMatch(event -> "result".equals(event.name()))));
+        final CaptureEnd end = captureEnd(31);
+        assertNotNull("captureEnd must be emitted", end);
+        assertFalse("an endpoint-ended capture must not claim truncation", end.reachedLimit());
+        assertTrue("an endpoint-ended capture must be shorter than the cap: " + end.capturedMs(),
+                end.capturedMs() < 30_000L);
+        assertEquals(Collections.singletonList("success"), start.outcomes);
+    }
+
     @Test
     public void shortReadsUseActualFrameDurationForAClausePause() throws InterruptedException {
         // Six 160-frame speech reads = 60 ms onset. The first quiet run is
@@ -589,6 +641,8 @@ public class ParakeetSpeechRecognitionPluginTest {
     /** Records every bridge event the plugin would have sent to the web layer. */
     private static final class TestPlugin extends ParakeetSpeechRecognitionPlugin {
         final List<RecordedEvent> events = new java.util.concurrent.CopyOnWriteArrayList<>();
+        /** Additive capture-end metadata, including the truncation flag. */
+        final List<CaptureEnd> captureEnds = new java.util.concurrent.CopyOnWriteArrayList<>();
 
         @Override
         void notifyStarted(int sessionId) {
@@ -596,7 +650,8 @@ public class ParakeetSpeechRecognitionPluginTest {
         }
 
         @Override
-        void notifyCaptureEnd(int sessionId, long capturedMs) {
+        void notifyCaptureEnd(int sessionId, long capturedMs, boolean reachedLimit) {
+            captureEnds.add(new CaptureEnd(sessionId, capturedMs, reachedLimit));
             events.add(RecordedEvent.captureEnd(sessionId, capturedMs));
         }
 
@@ -609,6 +664,10 @@ public class ParakeetSpeechRecognitionPluginTest {
         void notifyError(int sessionId, String code) {
             events.add(RecordedEvent.error(sessionId, code));
         }
+    }
+
+    /** The additive captureEnd payload, including whether the cap was hit. */
+    private record CaptureEnd(int sessionId, long capturedMs, boolean reachedLimit) {
     }
 
     private record RecordedEvent(String name, int sessionId, String code, Long capturedMs, String transcript) {
@@ -791,6 +850,13 @@ public class ParakeetSpeechRecognitionPluginTest {
             }
         }
         return condition.getAsBoolean();
+    }
+
+    private CaptureEnd captureEnd(int sessionId) {
+        return plugin.captureEnds.stream()
+                .filter(event -> event.sessionId() == sessionId)
+                .findFirst()
+                .orElse(null);
     }
 
     private List<RecordedEvent> sessionEvents(int sessionId) {

@@ -526,7 +526,7 @@ public class ParakeetSpeechRecognitionPlugin extends Plugin {
             // The microphone is no longer needed; free it before the decode.
             // release() is idempotent, so the finally below is a no-op.
             device.release();
-            emitCaptureEndIfLive(session, capturedMs);
+            emitCaptureEndIfLive(session, capturedMs, reachedLimit);
 
             if (!detector.hasSpeechStarted()) {
                 samples.clear();
@@ -635,12 +635,12 @@ public class ParakeetSpeechRecognitionPlugin extends Plugin {
      * live session: a cancelled session never sees a captureEnd after its
      * terminal event.
      */
-    private void emitCaptureEndIfLive(Session session, long capturedMs) {
+    private void emitCaptureEndIfLive(Session session, long capturedMs, boolean reachedLimit) {
         synchronized (stateLock) {
             if (activeSession != session || session.cancelled.get() || session.terminal.get()) {
                 return;
             }
-            notifyCaptureEnd(session.id, capturedMs);
+            notifyCaptureEnd(session.id, capturedMs, reachedLimit);
         }
     }
 
@@ -718,10 +718,17 @@ public class ParakeetSpeechRecognitionPlugin extends Plugin {
         notifyListeners("started", event);
     }
 
-    void notifyCaptureEnd(int sessionId, long capturedMs) {
+    /**
+     * Emits the capture-end phase event. {@code reachedLimit} is additive: it tells
+     * the web layer that the 30 s cap truncated the utterance, so a caller can
+     * distinguish a complete capture from a cut one without changing the cap.
+     * Older web bundles ignore the extra field.
+     */
+    void notifyCaptureEnd(int sessionId, long capturedMs, boolean reachedLimit) {
         JSObject event = new JSObject();
         event.put("sessionId", sessionId);
         event.put("capturedMs", capturedMs);
+        event.put("reachedLimit", reachedLimit);
         notifyListeners("captureEnd", event);
     }
 
@@ -901,6 +908,10 @@ public class ParakeetSpeechRecognitionPlugin extends Plugin {
         model.setNumThreads(NUM_THREADS);
         model.setProvider("cpu");
         model.setModelType("nemo_transducer");
+        // "cjkchar" is sherpa-onnx's documented default (offline-model-config.h).
+        // It is only consulted when encoding hotwords; hotwords are disabled
+        // here (empty hotwords file, zero score), so this is not a decode
+        // parameter for the NeMo transducer.
         model.setModelingUnit("cjkchar");
 
         OfflineRecognizerConfig config = new OfflineRecognizerConfig();

@@ -103,14 +103,31 @@ describe('recognition error contract', () => {
     const empty = describeRecognitionError('empty-transcript', 'en');
     const rejected = describeRecognitionError('model-rejected', 'en');
     const failed = describeRecognitionError('decode-failed', 'en');
+    const timeout = describeRecognitionError('timeout', 'en');
 
-    for (const copy of [silence, empty, rejected, failed]) {
+    for (const copy of [silence, empty, rejected, failed, timeout]) {
       expect(copy.length).toBeGreaterThan(0);
     }
-    const copies = [silence, empty, rejected, failed];
+    const copies = [silence, empty, rejected, failed, timeout];
     expect(new Set(copies).size).toBe(copies.length);
+    // A watchdog timeout gave up before any terminal native outcome; telling
+    // the user nothing was heard (the silence copy) is wrong.
+    expect(timeout).not.toBe(silence);
     // An unknown future code still gets generic failure copy, not silence copy.
     expect(describeRecognitionError('some-future-code', 'en')).not.toBe(silence);
+  });
+
+  it('gives permanent availability reasons the offline copy, not the retry copy', () => {
+    const offline = describeRecognitionError('offline-unavailable', 'en');
+    for (const code of [
+      'api-unsupported',
+      'model-missing',
+      'model-corrupt',
+      'model-preparing',
+      'runtime-unavailable',
+    ]) {
+      expect(describeRecognitionError(code, 'en')).toBe(offline);
+    }
   });
 
   it('ships the new failure copy in every locale', () => {
@@ -120,6 +137,7 @@ describe('recognition error contract', () => {
         'ask.error.emptyTranscript',
         'ask.error.decodeFailed',
         'ask.error.modelRejected',
+        'ask.error.timeout',
       ] as const) {
         expect(entries[key]?.length ?? 0).toBeGreaterThan(0);
       }

@@ -206,6 +206,7 @@ const en = {
   'ask.error.network': "Voice input couldn't continue. Try again.",
   'ask.error.offlineUnavailable': 'Offline voice input is not available on this device. You can still use Daymark without voice input.',
   'ask.error.aborted': 'Voice input stopped.',
+  'ask.error.timeout': 'Voice recognition timed out before it could finish. Tap Ask Daymark and try again.',
   'ask.error.unknown': 'Voice input stopped unexpectedly. Tap Ask Daymark to try again.',
 
   // Voice playback

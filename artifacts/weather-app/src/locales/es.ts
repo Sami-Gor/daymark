@@ -191,6 +191,7 @@ const es: Record<TranslationKey, string> = {
   'ask.error.network': 'La entrada de voz no pudo continuar. Inténtalo de nuevo.',
   'ask.error.offlineUnavailable': 'La entrada de voz sin conexión no está disponible en este dispositivo. Puedes seguir usando Daymark sin voz.',
   'ask.error.aborted': 'La entrada de voz se detuvo.',
+  'ask.error.timeout': 'El reconocimiento de voz agotó el tiempo antes de terminar. Toca Preguntar a Daymark e inténtalo de nuevo.',
   'ask.error.unknown': 'La entrada de voz se detuvo inesperadamente. Inténtalo de nuevo.',
 
   'voice.hearToday': 'Escuchar hoy',

@@ -293,7 +293,7 @@ public class ParakeetDecodeErrorPropagationTest {
         }
 
         @Override
-        void notifyCaptureEnd(int sessionId, long capturedMs) {
+        void notifyCaptureEnd(int sessionId, long capturedMs, boolean reachedLimit) {
             events.add(new RecordedEvent("captureEnd", sessionId, null, null));
         }
 

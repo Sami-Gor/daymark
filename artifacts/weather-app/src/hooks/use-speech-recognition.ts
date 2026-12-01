@@ -11,10 +11,13 @@ type RecognitionHandlers = {
   onResult?: (transcript: string) => void;
   onError?: (code: string) => void;
   onEnd?: () => void;
+  onCaptureLimit?: () => void;
 };
 
 type RecognitionController = {
   readonly supported: boolean;
+  /** True when a preparation timeout may recover on a later initialize(). */
+  readonly retryable?: boolean;
   initialize?: () => Promise<boolean>;
   start: (handlers: RecognitionHandlers, lang?: string) => boolean;
   stop: () => void;
@@ -48,24 +51,35 @@ export function useSpeechRecognition() {
     }
     let active = true;
     let appStateHandle: PluginListenerHandle | undefined;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
 
     const initialize = controller.initialize;
-    if (initialize) {
+    const attemptInitialize = () => {
+      if (!initialize) {
+        setSupported(controller.supported);
+        setSupportResolved(true);
+        return;
+      }
       void initialize().then((available) => {
-        if (active) {
-          setSupported(available);
-          setSupportResolved(true);
+        if (!active) return;
+        setSupported(available);
+        setSupportResolved(true);
+        // A first run can outlive the bounded preparation wait. Retry while
+        // the controller says the failure is recoverable; permanent reasons
+        // (missing/corrupt model, unavailable runtime) never set retryable.
+        if (!available && controller.retryable) {
+          retryTimer = setTimeout(attemptInitialize, 5_000);
         }
       }).catch(() => {
-        if (active) {
-          setSupported(false);
-          setSupportResolved(true);
+        if (!active) return;
+        setSupported(false);
+        setSupportResolved(true);
+        if (controller.retryable) {
+          retryTimer = setTimeout(attemptInitialize, 5_000);
         }
       });
-    } else {
-      setSupported(controller.supported);
-      setSupportResolved(true);
-    }
+    };
+    attemptInitialize();
 
     const cancelIfBackgrounded = () => {
       controller.stop();
@@ -91,6 +105,7 @@ export function useSpeechRecognition() {
 
     return () => {
       active = false;
+      if (retryTimer !== undefined) clearTimeout(retryTimer);
       if (isAndroidNative && typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', onVisibilityChange);
       }
@@ -99,7 +114,7 @@ export function useSpeechRecognition() {
     };
   }, [controller]);
 
-  const start = useCallback((options: { onTranscript?: (transcript: string) => void; lang?: string; locale?: Locale } = {}) => {
+  const start = useCallback((options: { onTranscript?: (transcript: string) => void; onCaptureLimit?: () => void; lang?: string; locale?: Locale } = {}) => {
     setError('');
     setErrorCode('');
     if (!controller || !supported) {
@@ -116,6 +131,7 @@ export function useSpeechRecognition() {
         setError(describeRecognitionError(code, options.locale ?? DEFAULT_LOCALE));
       },
       onEnd: () => setIsListening(false),
+      onCaptureLimit: options.onCaptureLimit,
     }, options.lang);
     return started;
   }, [controller, supported]);

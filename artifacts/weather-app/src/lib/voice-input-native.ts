@@ -6,6 +6,12 @@ export type OnDeviceRecognitionHandlers = {
   onResult?: (transcript: string) => void;
   onError?: (code: string) => void;
   onEnd?: () => void;
+  /**
+   * Optional, additive: the native capture hit the 30 s cap, so the utterance
+   * was truncated. The cap is unchanged; a UI may use this to tell the user
+   * that the end of a long question could have been missed.
+   */
+  onCaptureLimit?: () => void;
 };
 
 type NativeResult = { sessionId: number; transcript: string };
@@ -20,8 +26,12 @@ type NativeResult = { sessionId: number; transcript: string };
 type NativeError = { sessionId: number; code: string; stage?: string };
 type NativeEnd = { sessionId: number };
 type NativeLifecycle = { sessionId: number };
-/** captureEnd additionally reports how long the microphone was live. */
-type NativeCaptureEnd = { sessionId: number; capturedMs?: number };
+/**
+ * captureEnd additionally reports how long the microphone was live and whether
+ * the 30 s cap truncated the utterance. `reachedLimit` is additive: an older
+ * native plugin omits it and is treated as a complete capture.
+ */
+type NativeCaptureEnd = { sessionId: number; capturedMs?: number; reachedLimit?: boolean };
 
 interface ParakeetSpeechRecognitionPlugin {
   isAvailable(): Promise<{ available: boolean; reason?: string }>;
@@ -60,6 +70,12 @@ const PERMANENT_UNAVAILABLE_REASONS = new Set(['model-missing', 'model-corrupt',
 
 export type ParakeetRecognitionController = {
   readonly supported: boolean;
+  /**
+   * True when the last preparation wait timed out but the model may still
+   * become usable (a cold first run can outlive the 30 s wait). Call
+   * `initialize()` again to retry; permanent reasons never set this.
+   */
+  readonly retryable: boolean;
   initialize: () => Promise<boolean>;
   start: (handlers: OnDeviceRecognitionHandlers, lang?: string) => boolean;
   stop: () => void;
@@ -95,63 +111,81 @@ export function createParakeetRecognitionController(): ParakeetRecognitionContro
 
   const handlesEvent = (sessionId: number) => !disposed && activeSessionId === sessionId;
 
+  let listenersRegistered = false;
+  let retryable = false;
+
   const initialize = async () => {
     if (initialized) return supported;
     initialized = true;
+    retryable = false;
     if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') {
       return false;
     }
 
     try {
-      const registered = await Promise.all([
-        NativeRecognizer.addListener('result', (event) => {
-          if (!handlesEvent(event.sessionId)) return;
-          const handlers = activeHandlers;
-          if (event.transcript) handlers?.onResult?.(event.transcript);
-          const finished = detachSession(event.sessionId);
-          finished?.onEnd?.();
-        }),
-        NativeRecognizer.addListener('error', (event) => {
-          if (!handlesEvent(event.sessionId)) return;
-          const handlers = detachSession(event.sessionId);
-          // keep the code stable and never collapse a refusal or an empty
-          // decode into an empty string (which the UI would read as silence).
-          handlers?.onError?.(normalizeRecognitionErrorCode(event.code));
-        }),
-        NativeRecognizer.addListener('end', (event) => {
-          if (!handlesEvent(event.sessionId)) return;
-          const handlers = detachSession(event.sessionId);
-          handlers?.onEnd?.();
-        }),
-        NativeRecognizer.addListener('started', (event) => {
-          if (!handlesEvent(event.sessionId)) return;
-          const handlers = activeHandlers;
-          handlers?.onStart?.();
-          recognitionTimeout = setTimeout(() => {
+      // Retries after a preparation timeout must not register a second set of
+      // native listeners; the first successful registration is reused.
+      if (!listenersRegistered) {
+        const registered = await Promise.all([
+          NativeRecognizer.addListener('result', (event) => {
             if (!handlesEvent(event.sessionId)) return;
-            void NativeRecognizer.cancel({ sessionId: event.sessionId }).catch(() => undefined);
-            const timedOut = detachSession(event.sessionId);
-            timedOut?.onError?.('timeout');
-          }, CAPTURE_WATCHDOG_MS);
-        }),
-        NativeRecognizer.addListener('captureEnd', (event) => {
-          if (!handlesEvent(event.sessionId)) return;
-          clearRecognitionTimeout();
-          // Scale the decode budget with what was actually captured: the 15 s
-          // floor covers short utterances, and longer audio gets more room
-          // instead of being timed out mid-decode.
-          const capturedMs = Math.max(0, Number(event.capturedMs) || 0);
-          recognitionTimeout = setTimeout(() => {
+            const handlers = activeHandlers;
+            if (event.transcript) handlers?.onResult?.(event.transcript);
+            const finished = detachSession(event.sessionId);
+            finished?.onEnd?.();
+          }),
+          NativeRecognizer.addListener('error', (event) => {
             if (!handlesEvent(event.sessionId)) return;
-            void NativeRecognizer.cancel({ sessionId: event.sessionId }).catch(() => undefined);
-            const timedOut = detachSession(event.sessionId);
-            timedOut?.onError?.('timeout');
-          }, DECODE_WATCHDOG_MS + capturedMs);
-        }),
-      ]);
-      listeners.push(...registered);
+            const handlers = detachSession(event.sessionId);
+            // keep the code stable and never collapse a refusal or an empty
+            // decode into an empty string (which the UI would read as silence).
+            handlers?.onError?.(normalizeRecognitionErrorCode(event.code));
+          }),
+          NativeRecognizer.addListener('end', (event) => {
+            if (!handlesEvent(event.sessionId)) return;
+            const handlers = detachSession(event.sessionId);
+            handlers?.onEnd?.();
+          }),
+          NativeRecognizer.addListener('started', (event) => {
+            if (!handlesEvent(event.sessionId)) return;
+            const handlers = activeHandlers;
+            handlers?.onStart?.();
+            recognitionTimeout = setTimeout(() => {
+              if (!handlesEvent(event.sessionId)) return;
+              void NativeRecognizer.cancel({ sessionId: event.sessionId }).catch(() => undefined);
+              const timedOut = detachSession(event.sessionId);
+              timedOut?.onError?.('timeout');
+            }, CAPTURE_WATCHDOG_MS);
+          }),
+          NativeRecognizer.addListener('captureEnd', (event) => {
+            if (!handlesEvent(event.sessionId)) return;
+            clearRecognitionTimeout();
+            if (event.reachedLimit) activeHandlers?.onCaptureLimit?.();
+            // Scale the decode budget with what was actually captured: the 15 s
+            // floor covers short utterances, and longer audio gets more room
+            // instead of being timed out mid-decode.
+            const capturedMs = Math.max(0, Number(event.capturedMs) || 0);
+            recognitionTimeout = setTimeout(() => {
+              if (!handlesEvent(event.sessionId)) return;
+              void NativeRecognizer.cancel({ sessionId: event.sessionId }).catch(() => undefined);
+              const timedOut = detachSession(event.sessionId);
+              timedOut?.onError?.('timeout');
+            }, DECODE_WATCHDOG_MS + capturedMs);
+          }),
+        ]);
+        listeners.push(...registered);
+        listenersRegistered = true;
+      }
 
-      supported = await waitForModel();
+      const preparation = await waitForModel();
+      supported = preparation.available;
+      retryable = preparation.retryable;
+      if (!supported && retryable) {
+        // A cold first run can still be hashing and copying the model after the
+        // bounded wait. Keep the controller retryable instead of reporting a
+        // permanent unavailability for its lifetime.
+        initialized = false;
+      }
     } catch {
       supported = false;
     }
@@ -167,14 +201,17 @@ export function createParakeetRecognitionController(): ParakeetRecognitionContro
    * `model-missing` when waiting cannot help, so this only waits when waiting
    * can actually help.
    */
-  const waitForModel = async () => {
+  const waitForModel = async (): Promise<{ available: boolean; retryable: boolean }> => {
     const deadline = Date.now() + MODEL_PREPARATION_WAIT_MS;
     for (;;) {
       const result = await NativeRecognizer.isAvailable();
-      if (result.available === true) return true;
+      if (result.available === true) return { available: true, retryable: false };
       const reason = result.reason ?? '';
       const canWait = reason !== '' && !PERMANENT_UNAVAILABLE_REASONS.has(reason);
-      if (!canWait || Date.now() >= deadline) return false;
+      if (!canWait) return { available: false, retryable: false };
+      // The wait itself ran out: preparation may still finish, so the next
+      // initialize() may succeed. This is the only retryable outcome.
+      if (Date.now() >= deadline) return { available: false, retryable: true };
       await new Promise((resolve) => setTimeout(resolve, MODEL_PREPARATION_POLL_MS));
     }
   };
@@ -182,6 +219,9 @@ export function createParakeetRecognitionController(): ParakeetRecognitionContro
   return {
     get supported() {
       return supported;
+    },
+    get retryable() {
+      return retryable;
     },
     initialize,
     start(handlers, lang) {

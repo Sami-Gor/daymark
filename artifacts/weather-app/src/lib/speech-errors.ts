@@ -31,9 +31,18 @@ export function describeRecognitionError(error: string | null | undefined, local
     case 'network':
       return translate(locale, 'ask.error.network');
     case 'timeout':
-      return translate(locale, 'ask.error.noSpeech');
+      // A watchdog timeout is not silence: the bridge gave up before a
+      // terminal native outcome, so do not reuse the "I didn't catch that" copy.
+      return translate(locale, 'ask.error.timeout');
     case 'offline-unavailable':
     case 'api-unsupported':
+    // The preparation reasons are permanent availability problems, not silent
+    // or failed recognition. Route them to the offline copy, never to the
+    // "try again" generic failure copy.
+    case 'model-missing':
+    case 'model-corrupt':
+    case 'model-preparing':
+    case 'runtime-unavailable':
       return translate(locale, 'ask.error.offlineUnavailable');
     case 'aborted':
       return translate(locale, 'ask.error.aborted');

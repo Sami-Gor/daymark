@@ -231,6 +231,38 @@ describe('createParakeetRecognitionController', () => {
     expect(controller.isListening()).toBe(false);
   });
 
+  it('reports a truncated capture through the additive onCaptureLimit handler', async () => {
+    vi.useFakeTimers();
+    native.isAvailable.mockResolvedValue({ available: true, reason: '' });
+    const controller = createParakeetRecognitionController();
+    await controller.initialize();
+
+    const onCaptureLimit = vi.fn();
+    const onError = vi.fn();
+    expect(controller.start({ onCaptureLimit, onError }, 'en-GB')).toBe(true);
+    await Promise.resolve();
+    events.started[0]?.({ sessionId: 1 });
+    events.captureEnd[0]?.({ sessionId: 1, capturedMs: 30_000, reachedLimit: true });
+
+    expect(onCaptureLimit).toHaveBeenCalledTimes(1);
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it('does not report a capture limit for a complete capture', async () => {
+    vi.useFakeTimers();
+    native.isAvailable.mockResolvedValue({ available: true, reason: '' });
+    const controller = createParakeetRecognitionController();
+    await controller.initialize();
+
+    const onCaptureLimit = vi.fn();
+    expect(controller.start({ onCaptureLimit }, 'en-GB')).toBe(true);
+    await Promise.resolve();
+    events.started[0]?.({ sessionId: 1 });
+    events.captureEnd[0]?.({ sessionId: 1, capturedMs: 4_000, reachedLimit: false });
+
+    expect(onCaptureLimit).not.toHaveBeenCalled();
+  });
+
   it('keeps the 15 s decode floor when no capture length is reported', async () => {
     vi.useFakeTimers();
     native.isAvailable.mockResolvedValue({ available: true, reason: '' });
@@ -394,6 +426,37 @@ describe('createParakeetRecognitionController', () => {
     const probesAtDeadline = native.isAvailable.mock.calls.length;
     await vi.advanceTimersByTimeAsync(60_000);
     expect(native.isAvailable).toHaveBeenCalledTimes(probesAtDeadline);
+  });
+
+  it('leaves a preparation timeout retryable and succeeds on a later initialisation', async () => {
+    vi.useFakeTimers();
+    native.isAvailable.mockResolvedValue({ available: false, reason: 'model-preparing' });
+    const controller = createParakeetRecognitionController();
+    const first = controller.initialize();
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect(await first).toBe(false);
+    expect(controller.supported).toBe(false);
+    expect(controller.retryable).toBe(true);
+
+    // The cold-start copy/hash may still finish after the bounded wait: a
+    // second initialise must be able to recover instead of staying
+    // unavailable for the controller's lifetime.
+    native.isAvailable.mockResolvedValue({ available: true, reason: '' });
+    expect(await controller.initialize()).toBe(true);
+    expect(controller.supported).toBe(true);
+    expect(controller.retryable).toBe(false);
+    // The retry reuses the listener registration; it must not add five more.
+    expect(native.addListener).toHaveBeenCalledTimes(5);
+  });
+
+  it('does not mark a permanent unavailability as retryable', async () => {
+    native.isAvailable.mockResolvedValue({ available: false, reason: 'model-corrupt' });
+    const controller = createParakeetRecognitionController();
+
+    expect(await controller.initialize()).toBe(false);
+    expect(controller.supported).toBe(false);
+    expect(controller.retryable).toBe(false);
   });
 
   it('probes the model once across repeated initialisation', async () => {
