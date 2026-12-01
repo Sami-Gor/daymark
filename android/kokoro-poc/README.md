@@ -13,7 +13,7 @@ Production facts:
 
 - model: `model_quantized.onnx` (SHA-256 verified by the fetch script)
 - voice: `bm_fable` (SHA-256 verified by the fetch script)
-- G2P: Misaki-only, no eSpeak
+- G2P: Misaki + bundled in-process espeak-ng OOV fallback (compiled English data packaged)
 - the scripts populate **both** the production plugin module and the retained
   TWA rollback project, and fail clearly if the `daymark-voice` module is
   missing
@@ -39,6 +39,8 @@ adb logcat -s DaymarkKokoroTts
 | ONNX Runtime | 1.28.2 for `aarch64-linux-android`, statically linked by `ort-sys` |
 | Rust | 1.98.1 (`aarch64-linux-android` target) |
 | Android NDK | 29.0.14206865 (clang `aarch64-linux-android26`) |
+| espeak-ng (via espeak-rs-sys 0.1.9 Daymark fork) | 1.52.0.1, GPL-3.0-or-later |
+| espeak-ng English data | 6 files, 828 KiB, SHA-256 pinned in `EspeakDataAssets.java` and `SHA256SUMS` |
 | Model | `onnx/model_quantized.onnx`, sha256 `fbae9257e1e05ffc727e951ef9b9c98418e6d79f1c9b6b13bd59f5c9028a1478` (92,361,116 B) |
 | Voice | `bm_fable.bin`, sha256 `f889083196807b4adb15e9204252165f503b8d33d3982e681c52443c49d798f1` (522,240 B) |
 
@@ -74,15 +76,38 @@ For Google Play releases, build from `artifacts/weather-app/android/`; the
 repo-root `android/` project is historical rollback material, not the current
 production app.
 
-## G2P path (no eSpeak)
+## G2P path (Misaki + bundled espeak-ng OOV)
 
-Kokoro is built with `--no-default-features --features misaki-lean`, so the
-`g2p-espeak` feature is off. `misaki-rs 0.3.0` is built with
-`default-features = false` (its `espeak` feature is not enabled) and embeds the
-US/GB gold+silver lexicons, the POS tagger data and the OOV table via
-`include_str!`; `cmudict-fast` (MIT/Apache-2.0) is compiled in. Verified:
-**zero `espeak` entries** in `Cargo.lock` and in the `cargo tree` for
-`aarch64-linux-android`. No eSpeak binaries or data are bundled.
+English uses `kokoro-en` with its `g2p-espeak` feature: Misaki POS/lexicon
+G2P, with the bundled in-process `espeak-rs`/`espeak-ng` fallback for words
+Misaki does not know (names, abbreviations, arbitrary spellings). `bm_fable`
+is British English, so the engine sets `KOKORO_G2P_LANG=b`; the packaged
+espeak-ng data supplies the matching `en`/`en-gb` voice.
+
+The APK contains no `espeak-ng` executable. `KOKORO_ESPEAK_NG=0` and
+`KOKORO_G2P_SEGMENT_ESPEAK=0` keep the CLI/subprocess paths disabled, and
+`KOKORO_G2P_REQUIRE_ESPEAK=1` makes `kokoro-en` fail rather than silently
+degrade to Misaki-only. `nativeInit` additionally phonemises a probe word
+through `espeak-rs` before reporting `READY`; missing or corrupt data fails
+initialization instead of letter-spelling English narration.
+
+Compiled data is committed under
+`artifacts/weather-app/android/daymark-voice/src/main/assets/espeak-ng-data/`
+and copied to `filesDir/espeak-ng-data` by `KokoroLocalTtsEngine` with
+per-file size and SHA-256 pins. The committed subset is 828 KiB: `phondata`,
+`phonindex`, `phontab`, `intonations`, `en_dict`, and `lang/gmw/en`.
+
+espeak-rs-sys 0.1.9 cannot cross-compile to Android as published: bindgen
+lacks the NDK sysroot, CMake is not given the NDK toolchain/ABI, and macOS
+framework flags are emitted for the Android target. The source fork under
+`rust/vendor/espeak-rs-sys` carries the fix; the patch is
+`patches/espeak-rs-sys-0.1.9-android.patch` (SHA-256
+`3333687cf2f23c6be70c3c2d8d283033ee8dca383b82f103c6f4936bc1f38f75`).
+
+Licensing: espeak-ng and its data are GPL-3.0-or-later and are now
+redistributed in the Android app; the full text is in `licenses/GPL-3.0.txt`
+and `rust/vendor/espeak-rs-sys/COPYING.GPL-3.0.txt`. The MIT wrapper retains
+its upstream license.
 
 ## JNI / FFI architecture
 
@@ -161,15 +186,20 @@ work, not part of this pass.
 
 ## Sizes
 
+The native-library and espeak data sizes are measured from the espeak-enabled
+build. APK/AAB rows are pre-espeak historical measurements and were not
+rebuilt in this pass.
+
 | Artifact | Size |
 |---|---|
 | Model | 92,361,116 B |
 | Voice | 522,240 B |
-| `libkokoro_jni.so` (Rust + static ONNX Runtime) | 60,881,072 B |
-| `libc++_shared.so` (NDK runtime) | 9,290,184 B |
-| Debug APK | 168,119,774 B |
-| Release APK | 164,094,790 B |
-| Release AAB | 84,013,485 B |
+| `libkokoro_jni.so` (Rust + static ONNX Runtime + espeak-ng) | 90,089,488 B |
+| `libc++_shared.so` (NDK runtime, required by espeak-ng) | 9,290,184 B |
+| espeak-ng English data (`assets/espeak-ng-data`) | 828 KiB |
+| Debug APK (pre-espeak) | 168,119,774 B |
+| Release APK (pre-espeak) | 164,094,790 B |
+| Release AAB (pre-espeak) | 84,013,485 B |
 | Daymark baseline AAB (main, TWA only) | 1,180,563 B |
 | AAB increase | **+82,832,922 B (~79.0 MiB)** |
 
@@ -183,11 +213,11 @@ work, not part of this pass.
 | ONNX Runtime 1.28.2 (static) | MIT | Yes (linked) | Downloaded by `ort-sys` at build time |
 | `ort` / `ort-sys` | MIT OR Apache-2.0 | Yes (compiled) | |
 | tokio, log, android_logger, jni, bincode, fancy-regex, regex, futures, pin-project, ndarray, num2words, unicode-segmentation | MIT / Apache-2.0 | Yes (compiled) | Permissive |
-| misaki-rs 0.3.0 | MIT | Yes (compiled) | Lexicons/tagger embedded; no eSpeak |
+| misaki-rs 0.3.0 | MIT | Yes (compiled) | Lexicons/tagger embedded; espeak feature enabled |
 | cmudict-fast 0.8.0 | MIT/Apache-2.0 | Yes (compiled) | CMUdict-derived data |
 | waken_snowball 0.1.0 | BSD-3-Clause | Yes (compiled) | |
 | `language-tokenizer` 0.1.0 | WTFPL-2.0 (`license-file`, no SPDX field) | Yes (compiled) | Permissive; cleared |
-| espeak-ng | GPL-3.0 | **No** | Excluded by `--no-default-features`; verified absent |
+| espeak-ng 1.52.0.1 (via espeak-rs-sys 0.1.9 fork) | GPL-3.0-or-later | **Yes** | English OOV fallback; source + compiled data redistributed |
 
 `language-tokenizer` 0.1.0 ships `LICENSE.md` (WTFPL-2.0) and is permissive;
 the remaining open question is the per-voice training-data provenance of
@@ -199,11 +229,11 @@ the remaining open question is the per-voice training-data provenance of
 |---|---|---|
 | Voice | Piper `en_GB-northern_english_male-medium` | Kokoro `bm_fable` |
 | Runtime | sherpa-onnx (Apache-2.0) | pguso/kokoro (Apache-2.0) + ONNX Runtime (MIT) |
-| G2P | Piper/espeak-ng data | Misaki + embedded GB lexicons, **no eSpeak** |
+| G2P | Piper/espeak-ng data | Misaki + embedded GB lexicons + bundled espeak-ng OOV |
 | Initialization on this emulator | **Aborted** (`FORTIFY: pthread_mutex_lock called on a destroyed mutex`) on API 35 and 36, both AAR variants | **READY**, repeats cleanly |
 | AAB increase | ~+101 MB (static-link build) | ~+79.1 MB |
-| Licensing concerns | GPL-3.0 `espeak-ng-data`, CC-BY-SA voice dataset | `language-tokenizer` is WTFPL-2.0 (cleared); per-voice provenance undocumented |
-| Model quality expectation | Piper medium, robust G2P for OOV words | Kokoro-82M int8; natural prosody, but no eSpeak fallback for unusual words |
+| Licensing concerns | GPL-3.0 `espeak-ng-data`, CC-BY-SA voice dataset | GPL-3.0 espeak-ng source/data (now bundled); `language-tokenizer` WTFPL-2.0 (cleared); per-voice provenance undocumented |
+| Model quality expectation | Piper medium, robust G2P for OOV words | Kokoro-82M int8; natural prosody; bundled espeak-ng covers unusual words |
 
 ## Limitations
 
@@ -211,8 +241,9 @@ the remaining open question is the per-voice training-data provenance of
   substantially lower.
 - PSS warms up over the first two syntheses (ONNX Runtime arena growth) and
   then plateaus; see the streaming pass section.
-- The non-eSpeak G2P path depends on the embedded Misaki/CMUdict lexicons;
-  pronunciation of unusual names/abbreviations should be reviewed on a device.
+- English OOV pronunciation now uses the bundled espeak-ng, but the
+  on-device voice-quality review is still pending (no device was available in
+  this remediation pass).
 - A formal subjective voice-quality evaluation was not performed. The later
   brief physical-device pass noted audible, intelligible playback (§18 of
   `docs/release/android-production-readiness.md`), but did not constitute a

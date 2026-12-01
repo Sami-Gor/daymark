@@ -11,7 +11,8 @@
  *
  * Kokoro's KokoroTts::new() loads the model and every <voice>.bin in the
  * voices directory from files inside the app's files directory. English uses
- * the existing Misaki path; French and Spanish use piper-plus-g2p 0.5.3 and
+ * Misaki with the bundled in-process espeak-ng OOV fallback (no espeak-ng
+ * executable); French and Spanish use piper-plus-g2p 0.5.3 and
  * the explicit PUA-to-Kokoro adapter. Everything runs offline. Logs use the
  * Rust `log` crate and are surfaced in logcat under DaymarkKokoroTts.
  */
@@ -117,11 +118,31 @@ pub extern "system" fn Java_io_github_sami_1gor_daymark_tts_KokoroLocalTtsEngine
         Err(_) => return to_jstring(&mut env, "voice name unavailable"),
     };
 
-    // The app ships no eSpeak binary and no eSpeak dependency. Disable the
-    // dormant CLI fallback in the existing lean `kokoro-en` build so the
-    // English path cannot invoke a system espeak-ng even if one exists.
+    // English OOV G2P is the in-process espeak-ng linked through
+    // misaki-rs/espeak-rs (kokoro-en feature "g2p-espeak"). No espeak-ng
+    // executable ships in the APK, so keep the subprocess paths off.
     std::env::set_var("KOKORO_ESPEAK_NG", "0");
     std::env::set_var("KOKORO_G2P_SEGMENT_ESPEAK", "0");
+    // Fail closed instead of silently degrading to letter-spelled Misaki
+    // output when the bundled backend or its data is missing.
+    std::env::set_var("KOKORO_G2P_REQUIRE_ESPEAK", "1");
+    // bm_fable is British English; keep Misaki and the espeak-ng fallback on
+    // the matching "en"/en-gb voice so the packaged en dictionary is used.
+    std::env::set_var("KOKORO_G2P_LANG", "b");
+    // espeak-rs resolves <root>/espeak-ng-data. The production engine passes
+    // filesDir/kokoro (a directory), so the data root is filesDir; the legacy
+    // rollback engine passes a single voice file, so walk up to filesDir.
+    let voices_path = std::path::Path::new(&voices_dir);
+    let espeak_data_root = if voices_path.is_dir() {
+        voices_path.parent().unwrap_or(voices_path).to_path_buf()
+    } else {
+        voices_path
+            .parent()
+            .and_then(std::path::Path::parent)
+            .unwrap_or(voices_path)
+            .to_path_buf()
+    };
+    std::env::set_var("PIPER_ESPEAKNG_DATA_DIRECTORY", &espeak_data_root);
 
     let runtime = match tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build() {
         Ok(value) => value,
@@ -129,11 +150,50 @@ pub extern "system" fn Java_io_github_sami_1gor_daymark_tts_KokoroLocalTtsEngine
     };
 
     log::info!(
-        "initialize: piper-plus-g2p={} pua_compat={} voicesDir={}",
+        "initialize: piper-plus-g2p={} pua_compat={} voicesDir={} espeakDataRoot={}",
         PIPER_PLUS_G2P_VERSION,
         piper_g2p::PUA_COMPAT_VERSION,
-        voices_dir
+        voices_dir,
+        espeak_data_root.display()
     );
+
+    match kokoro_en::g2p_espeak_capability() {
+        kokoro_en::G2pEspeakCapability::KokoroJsParity => {
+            log::info!("G2P: bundled espeak-ng available (Kokoro.js parity)");
+        }
+        kokoro_en::G2pEspeakCapability::DegradedMisakiOnly => {
+            log::error!("G2P: degraded Misaki-only mode; bundled espeak-ng is unavailable");
+            return to_jstring(&mut env, "espeak-ng G2P backend unavailable");
+        }
+    }
+
+    // Prove the packaged espeak-ng-data loads and can phonemize OOV text
+    // before the engine reports READY. A missing/invalid data tree must fail
+    // initialization rather than silently letter-spelling English words.
+    match espeak_rs::text_to_phonemes("Daymark", "en", None, true, false) {
+        Ok(phonemes) if !phonemes.is_empty() => {
+            log::info!(
+                "espeak-ng: ready data={} probe={}",
+                espeak_data_root.join("espeak-ng-data").display(),
+                phonemes.join(" ")
+            );
+        }
+        Ok(_) => {
+            log::error!(
+                "espeak-ng probe returned no phonemes; dataRoot={}",
+                espeak_data_root.display()
+            );
+            return to_jstring(&mut env, "espeak-ng G2P probe returned no phonemes");
+        }
+        Err(error) => {
+            log::error!(
+                "espeak-ng probe failed: {error}; dataRoot={}",
+                espeak_data_root.display()
+            );
+            return to_jstring(&mut env, &format!("espeak-ng G2P unavailable: {error}"));
+        }
+    }
+
     let tts = match runtime.block_on(KokoroTts::new(&model, &voices_dir)) {
         Ok(value) => value,
         Err(error) => {
@@ -371,4 +431,31 @@ pub extern "system" fn Java_io_github_sami_1gor_daymark_tts_KokoroLocalTtsEngine
     *stream_slot().lock().unwrap() = None;
     let mut slot = engine_slot().lock().unwrap();
     *slot = None;
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    /// Regression: English OOV text must be phonemised by the bundled
+    /// espeak-ng using the committed data, never degraded to Misaki-only.
+    #[test]
+    fn english_oov_uses_bundled_espeak_data() {
+        let assets = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../artifacts/weather-app/android/daymark-voice/src/main/assets");
+        assert!(
+            assets.join("espeak-ng-data").is_dir(),
+            "packaged espeak-ng-data missing at {}",
+            assets.display()
+        );
+        std::env::set_var("PIPER_ESPEAKNG_DATA_DIRECTORY", &assets);
+        std::env::set_var("KOKORO_G2P_REQUIRE_ESPEAK", "1");
+        std::env::set_var("KOKORO_G2P_LANG", "b");
+        std::env::set_var("KOKORO_ESPEAK_NG", "0");
+        std::env::set_var("KOKORO_G2P_SEGMENT_ESPEAK", "0");
+
+        let ipa = kokoro_en::g2p("eBook", false).expect("English OOV G2P");
+        assert!(!ipa.contains('❓'), "degraded Misaki-only output: {ipa}");
+        assert!(ipa.contains('ʊ'), "espeak-ng OOV phones missing: {ipa}");
+    }
 }

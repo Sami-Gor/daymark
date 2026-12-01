@@ -4,9 +4,12 @@
 #
 # Steps:
 #   1. clones pguso/kokoro at the pinned commit into .build/kokoro-src (gitignored)
-#   2. cross-compiles daymark-kokoro-jni for aarch64-linux-android with the NDK
-#      (kokoro is built with --no-default-features, i.e. without bundled eSpeak;
-#      ort's download-binaries support provides ONNX Runtime 1.23.2 for Android)
+#   2. cross-compiles daymark-kokoro-jni for aarch64-linux-android with the NDK.
+#      English G2P uses Misaki plus the bundled in-process espeak-ng OOV
+#      fallback (kokoro-en feature g2p-espeak); the patched espeak-rs-sys fork
+#      under rust/vendor learns the NDK sysroot/toolchain and links
+#      libc++_shared. ort's download-binaries support provides ONNX Runtime for
+#      Android.
 #   3. copies libkokoro_jni.so and libonnxruntime.so into the Android app
 #
 # Requirements: rustup with the aarch64-linux-android target, Android NDK 29.
@@ -39,7 +42,9 @@ fi
 # No Cargo.toml patch is required for the Android build.
 
 export ANDROID_NDK_HOME="$NDK"
+export ANDROID_API_LEVEL="26"
 export CC_aarch64_linux_android="$TOOLCHAIN/bin/aarch64-linux-android26-clang"
+export CXX_aarch64_linux_android="$TOOLCHAIN/bin/aarch64-linux-android26-clang++"
 export AR_aarch64_linux_android="$TOOLCHAIN/bin/llvm-ar"
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/bin/aarch64-linux-android26-clang"
 
@@ -54,10 +59,37 @@ fi
 
 cd "$RUST_DIR"
 env "CC_aarch64-linux-android=$TOOLCHAIN/bin/aarch64-linux-android26-clang" \
+    "CXX_aarch64-linux-android=$TOOLCHAIN/bin/aarch64-linux-android26-clang++" \
     "AR_aarch64-linux-android=$TOOLCHAIN/bin/llvm-ar" \
-    cargo build --release --target aarch64-linux-android --no-default-features
+    cargo build --release --target aarch64-linux-android
 
 RELEASE_DIR="$RUST_DIR/target/aarch64-linux-android/release"
+SO="$RELEASE_DIR/libdaymark_kokoro_jni.so"
+if [ ! -f "$SO" ]; then
+  echo "error: expected native library not found at $SO" >&2
+  exit 1
+fi
+
+# The bundled espeak-ng is C++ and statically compiled into the JNI library;
+# the NDK runtime is the only shared native dependency besides libc/libm.
+if ! "$TOOLCHAIN/bin/llvm-readelf" -d "$SO" | grep 'libc++_shared.so' > /dev/null; then
+  echo "error: $SO does not declare libc++_shared.so" >&2
+  exit 1
+fi
+if ! "$TOOLCHAIN/bin/llvm-readelf" -h "$SO" | grep 'AArch64' > /dev/null; then
+  echo "error: $SO is not an arm64-v8a ELF binary" >&2
+  exit 1
+fi
+
+# espeak-rs needs compiled espeak-ng-data at runtime. The compiled English
+# subset is committed under the Capacitor voice module and copied into
+# filesDir by KokoroLocalTtsEngine; fail here if it is missing or stale.
+CAPACITOR_DATA="$ROOT/../artifacts/weather-app/android/daymark-voice/src/main/assets/espeak-ng-data"
+if [ ! -d "$CAPACITOR_DATA" ]; then
+  echo "error: compiled espeak-ng-data not found at $CAPACITOR_DATA" >&2
+  exit 1
+fi
+(cd "$CAPACITOR_DATA" && shasum -a 256 -c SHA256SUMS)
 CXX_SHARED="$TOOLCHAIN/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so"
 if [ ! -f "$CXX_SHARED" ]; then
   echo "error: libc++_shared.so not found in the NDK sysroot" >&2

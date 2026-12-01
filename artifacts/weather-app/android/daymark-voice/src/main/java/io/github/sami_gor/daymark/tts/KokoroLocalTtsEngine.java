@@ -27,10 +27,12 @@ import io.github.sami_gor.daymark.voice.BuildConfig;
  * Synthesis runs through a minimal Rust JNI bridge (libkokoro_jni.so) with
  * ONNX Runtime statically linked; nothing is downloaded at runtime.
  *
- * English keeps the existing bm_fable/Misaki path. French and Spanish use
- * piper-plus-g2p 0.5.3 and the ff_siwis/em_alex voice packs. That is a debug
- * POC only: release builds compile {@code MULTILINGUAL_NARRATION = false},
- * materialise only bm_fable and reject French/Spanish before synthesis.
+ * English keeps the bm_fable voice and Misaki G2P, with the bundled
+ * in-process espeak-ng OOV fallback and its compiled data assets. French and
+ * Spanish use piper-plus-g2p 0.5.3 and the ff_siwis/em_alex voice packs. That
+ * is a debug POC only: release builds compile
+ * {@code MULTILINGUAL_NARRATION = false}, materialise only bm_fable and reject
+ * French/Spanish before synthesis.
  */
 public final class KokoroLocalTtsEngine implements LocalTtsEngine {
 
@@ -126,6 +128,9 @@ public final class KokoroLocalTtsEngine implements LocalTtsEngine {
                     Log.i(TAG, "initialize: assets ready in " + (SystemClock.elapsedRealtime() - copyStart)
                             + "ms modelBytes=" + modelFile.length()
                             + " voices=" + String.join(",", voices));
+
+                    File espeakDataDir = EspeakDataAssets.directory(appContext.getFilesDir());
+                    copyEspeakDataIfNeeded(espeakDataDir);
 
                     long start = SystemClock.elapsedRealtime();
                     String error = nativeInit(
@@ -237,6 +242,28 @@ public final class KokoroLocalTtsEngine implements LocalTtsEngine {
     }
 
     /**
+     * Materialises the compiled English espeak-ng data tree. The native layer
+     * points PIPER_ESPEAKNG_DATA_DIRECTORY at filesDir and fails
+     * initialization if this data cannot be loaded.
+     */
+    private void copyEspeakDataIfNeeded(File dataDir) throws Exception {
+        long started = SystemClock.elapsedRealtime();
+        for (java.util.Map.Entry<String, EspeakDataAssets.PinnedAsset> entry
+                : EspeakDataAssets.files().entrySet()) {
+            String relativePath = entry.getKey();
+            EspeakDataAssets.PinnedAsset pin = entry.getValue();
+            copyAssetIfNeeded(
+                    EspeakDataAssets.ASSET_DIRECTORY + "/" + relativePath,
+                    new File(dataDir, relativePath),
+                    pin.bytes,
+                    pin.sha256);
+        }
+        Log.i(TAG, "initialize: espeak-ng-data ready in "
+                + (SystemClock.elapsedRealtime() - started) + "ms files="
+                + EspeakDataAssets.files().size());
+    }
+
+    /**
      * Materialises one packaged Kokoro asset and verifies its pinned digest.
      *
      * <p>An existing file is reused only after its bytes match the pinned
@@ -249,16 +276,27 @@ public final class KokoroLocalTtsEngine implements LocalTtsEngine {
             String fileName,
             long expectedBytes,
             String expectedSha256) throws Exception {
-        File directory = new File(appContext.getFilesDir(), "kokoro");
-        if (!directory.exists() && !directory.mkdirs()) {
+        return copyAssetIfNeeded(
+                assetPath,
+                new File(new File(appContext.getFilesDir(), "kokoro"), fileName),
+                expectedBytes,
+                expectedSha256);
+    }
+
+    private File copyAssetIfNeeded(
+            String assetPath,
+            File target,
+            long expectedBytes,
+            String expectedSha256) throws Exception {
+        File directory = target.getParentFile();
+        if (directory == null || (!directory.exists() && !directory.mkdirs())) {
             throw new IllegalStateException("Cannot create " + directory);
         }
-        File target = new File(directory, fileName);
         if (KokoroAssetIntegrity.matches(target, expectedBytes, expectedSha256)) {
             return target;
         }
 
-        File temp = new File(directory, fileName + ".part");
+        File temp = new File(directory, target.getName() + ".part");
         if (temp.exists() && !temp.delete()) {
             throw new IllegalStateException("Cannot remove stale " + temp);
         }
@@ -287,7 +325,7 @@ public final class KokoroLocalTtsEngine implements LocalTtsEngine {
         if (copied != expectedBytes || !actual.equals(expectedSha256)) {
             temp.delete();
             throw new IllegalStateException(
-                    "Kokoro asset integrity mismatch for " + fileName
+                    "Kokoro asset integrity mismatch for " + target.getName()
                             + ": expected " + expectedBytes + " bytes/" + expectedSha256
                             + ", copied " + copied + " bytes/" + actual);
         }

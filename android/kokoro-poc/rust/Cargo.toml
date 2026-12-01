@@ -16,7 +16,20 @@ log = "0.4"
 android_logger = "0.14"
 piper-plus-g2p = { version = "=0.5.3", default-features = false, features = ["french", "spanish"] }
 regex = "1"
-kokoro-en = { path = "../.build/kokoro-src", default-features = false, features = ["misaki-lean"] }
+# English G2P: Misaki plus the bundled in-process espeak-ng OOV fallback. The
+# previous lean build disabled espeak, which left unusual names and
+# abbreviations letter-spelled; g2p-espeak restores Kokoro.js parity.
+kokoro-en = { path = "../.build/kokoro-src", default-features = false, features = ["g2p-espeak"] }
+# Used by nativeInit to prove the packaged espeak-ng-data actually loads before
+# English narration is marked READY (no silent degraded Misaki-only mode).
+espeak-rs = { version = "=0.1.9", default-features = false }
+
+# espeak-rs-sys 0.1.9 assumes host == target: bindgen misses the NDK sysroot,
+# CMake is not handed the NDK toolchain/ABI, and macOS frameworks are emitted
+# when cross-compiling. vendor/espeak-rs-sys carries the Android-only build.rs
+# correction; see android/kokoro-poc/patches/.
+[patch.crates-io]
+espeak-rs-sys = { path = "vendor/espeak-rs-sys" }
 
 [profile.release]
 lto = true

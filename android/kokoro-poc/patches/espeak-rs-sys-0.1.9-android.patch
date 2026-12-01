@@ -1,0 +1,230 @@
+--- a/build.rs
++++ b/build.rs
+@@ -49,10 +49,10 @@
+     }
+ }
+ 
+-fn extract_lib_names(out_dir: &Path, build_shared_libs: bool) -> Vec<String> {
+-    let lib_pattern = if cfg!(windows) {
++fn extract_lib_names(out_dir: &Path, target: &str, build_shared_libs: bool) -> Vec<String> {
++    let lib_pattern = if target.contains("windows") {
+         "*.lib"
+-    } else if cfg!(target_os = "macos") {
++    } else if target.contains("apple-darwin") {
+         if build_shared_libs {
+             "*.dylib"
+         } else {
+@@ -92,10 +92,10 @@
+     lib_names
+ }
+ 
+-fn extract_lib_assets(out_dir: &Path) -> Vec<PathBuf> {
+-    let shared_lib_pattern = if cfg!(windows) {
++fn extract_lib_assets(out_dir: &Path, target: &str) -> Vec<PathBuf> {
++    let shared_lib_pattern = if target.contains("windows") {
+         "*.dll"
+-    } else if cfg!(target_os = "macos") {
++    } else if target.contains("apple-darwin") {
+         "*.dylib"
+     } else {
+         "*.so"
+@@ -142,11 +142,59 @@
+     None
+ }
+ 
++/// Android NDK root, required for Android cross builds.
++fn android_ndk() -> PathBuf {
++    env::var_os("ANDROID_NDK_HOME")
++        .or_else(|| env::var_os("ANDROID_NDK_ROOT"))
++        .or_else(|| env::var_os("NDK_HOME"))
++        .map(PathBuf::from)
++        .expect("ANDROID_NDK_HOME (or ANDROID_NDK_ROOT/NDK_HOME) must point at the Android NDK")
++}
++
++/// The NDK clang sysroot for this host.
++fn android_sysroot(ndk: &Path) -> PathBuf {
++    let prebuilt = ndk.join("toolchains").join("llvm").join("prebuilt");
++    let mut entries = std::fs::read_dir(&prebuilt)
++        .unwrap_or_else(|error| panic!("cannot read NDK prebuilt dir {}: {error}", prebuilt.display()))
++        .filter_map(|entry| entry.ok())
++        .map(|entry| entry.path())
++        .filter(|path| path.is_dir())
++        .collect::<Vec<_>>();
++    entries.sort();
++    entries
++        .into_iter()
++        .next()
++        .map(|path| path.join("sysroot"))
++        .unwrap_or_else(|| panic!("no NDK clang prebuilt toolchain under {}", prebuilt.display()))
++}
++
++fn android_abi(target: &str) -> &'static str {
++    if target.starts_with("aarch64") {
++        "arm64-v8a"
++    } else if target.starts_with("armv7") || target.starts_with("thumbv7") {
++        "armeabi-v7a"
++    } else if target.starts_with("x86_64") {
++        "x86_64"
++    } else if target.starts_with("i686") || target.starts_with("x86") {
++        "x86"
++    } else {
++        panic!("unsupported Android target triple: {target}")
++    }
++}
++
++fn android_api_level() -> String {
++    env::var("ANDROID_API_LEVEL").unwrap_or_else(|_| "26".to_string())
++}
++
+ fn main() {
+     println!("cargo:rustc-link-lib=speechPlayer");
+     println!("cargo:rustc-link-lib=espeak-ng");
+     println!("cargo:rustc-link-lib=ucd");
+     let target = env::var("TARGET").unwrap();
++    let is_android = target.contains("android");
++    let is_macos = target.contains("apple-darwin");
++    let is_windows = target.contains("windows");
++    let is_linux = target.contains("linux") && !is_android;
+     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
+ 
+     let target_dir = get_cargo_target_dir().unwrap();
+@@ -184,16 +232,23 @@
+     );
+ 
+     // Bindings
+-    let bindings = bindgen::Builder::default()
++    let mut bindings = bindgen::Builder::default()
+         .header("wrapper.h")
+         .clang_arg(format!("-I{}", espeak_dst.display()))
+         .clang_arg(format!(
+             "-I{}",
+             espeak_dst.join("src").join("include").display()
+         ))
+-        .parse_callbacks(Box::new(bindgen::CargoCallbacks::new()))
+-        .generate()
+-        .expect("Failed to generate bindings");
++        .parse_callbacks(Box::new(bindgen::CargoCallbacks::new()));
++    if is_android {
++        let sysroot = android_sysroot(&android_ndk());
++        bindings = bindings
++            .clang_arg(format!("--target={target}{}", android_api_level()))
++            .clang_arg(format!("--sysroot={}", sysroot.display()))
++            .clang_arg(format!("-I{}/usr/include", sysroot.display()))
++            .clang_arg(format!("-I{}/usr/include/{target}", sysroot.display()));
++    }
++    let bindings = bindings.generate().expect("Failed to generate bindings");
+ 
+     // Write the generated bindings to an output file
+     let bindings_path = out_dir.join("bindings.rs");
+@@ -214,28 +269,52 @@
+         if build_shared_libs { "ON" } else { "OFF" },
+     );
+ 
+-    if cfg!(windows) {
++    if is_windows {
+         config.static_crt(static_crt);
+     }
+ 
+-    if cfg!(target_os = "macos") {
++    if is_macos {
+         config.define("USE_LIBPCAUDIO", "OFF");
+     }
+ 
++    if is_android {
++        let ndk = android_ndk();
++        config
++            .define(
++                "CMAKE_TOOLCHAIN_FILE",
++                ndk.join("build").join("cmake").join("android.toolchain.cmake"),
++            )
++            .define("ANDROID_ABI", android_abi(&target))
++            .define("ANDROID_PLATFORM", format!("android-{}", android_api_level()))
++            .define("ANDROID_STL", "c++_shared")
++            // espeak-ng's PATH_ESPEAK_DATA embeds CMAKE_INSTALL_PREFIX (a long
++            // cargo OUT_DIR on Android); its 160-byte path_home trips NDK
++            // _FORTIFY_SOURCE at compile time. Give the buffer headroom
++            // instead of disabling fortification for the whole library.
++            .define("CMAKE_C_FLAGS", "-DN_PATH_HOME=1024")
++            .define("CMAKE_CXX_FLAGS", "-DN_PATH_HOME=1024");
++        // The CDylib must ship the NDK C++ runtime as a shared library.
++        println!("cargo:rustc-link-lib=dylib=c++_shared");
++        println!(
++            "cargo:rustc-link-search={}",
++            android_sysroot(&android_ndk())
++                .join("usr")
++                .join("lib")
++                .join(&target)
++                .display()
++        );
++    }
++
+     // General
+     config
+         .profile(&profile)
+         .define("ENABLE_TESTS", "OFF")
+-        .define(
+-            "COMPILE_INTONATIONS",
+-            if cfg!(feature = "compile-espeak-intonations") {
+-                "ON"
+-            } else {
+-                "OFF"
+-            },
+-        )
++        // Daymark ships pre-compiled espeak-ng-data assets, so the build
++        // never needs the phsource/dictsource trees (and must not try to
++        // execute target binaries when cross-compiling).
++        .define("COMPILE_INTONATIONS", "OFF")
+         .very_verbose(std::env::var("CMAKE_VERBOSE").is_ok()) // Not verbose by default
+-        .always_configure(false);
++        .always_configure(true);
+ 
+     let bindings_dir = config.build();
+ 
+@@ -263,14 +342,14 @@
+     }
+ 
+     // macOS
+-    if cfg!(target_os = "macos") {
++    if is_macos {
+         println!("cargo:rustc-link-lib=framework=Foundation");
+         println!("cargo:rustc-link-lib=c++");
+     }
+ 
+     // Link libraries
+     let espeak_libs_kind = if build_shared_libs { "dylib" } else { "static" };
+-    let espeak_libs = extract_lib_names(&out_dir, build_shared_libs);
++    let espeak_libs = extract_lib_names(&out_dir, &target, build_shared_libs);
+ 
+     for lib in espeak_libs {
+         debug_log!(
+@@ -284,12 +363,12 @@
+     }
+ 
+     // Windows debug
+-    if cfg!(all(debug_assertions, windows)) {
++    if cfg!(debug_assertions) && is_windows {
+         println!("cargo:rustc-link-lib=dylib=msvcrtd");
+     }
+ 
+     // Linux
+-    if cfg!(target_os = "linux") {
++    if is_linux {
+         println!("cargo:rustc-link-lib=dylib=stdc++");
+     }
+ 
+@@ -306,7 +385,7 @@
+ 
+     // copy DLLs to target
+     if build_shared_libs {
+-        let libs_assets = extract_lib_assets(&out_dir);
++        let libs_assets = extract_lib_assets(&out_dir, &target);
+         for asset in libs_assets {
+             let asset_clone = asset.clone();
+             let filename = asset_clone.file_name().unwrap();
+@@ -334,4 +413,4 @@
+             }
+         }
+     }
+-}
++}
+\ No newline at end of file

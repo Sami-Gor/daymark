@@ -510,7 +510,7 @@ OPTIONAL hardening:
 | `ort`/`ort-sys` | MIT OR Apache-2.0 | compiled | |
 | Rust crates (tokio, jni, log, android_logger, bincode, fancy-regex, regex, futures, pin-project, ndarray, num2words, unicode-segmentation, misaki-rs, cmudict-fast, waken_snowball) | MIT/Apache-2.0/BSD-3 | compiled | permissive |
 | `language-tokenizer` 0.1.0 | **WTFPL-2.0** via `license-file` | compiled | previously flagged as missing license; the crate ships `LICENSE.md` (WTFPL v2), a permissive license — **cleared** |
-| espeak-ng | GPL-3.0 | not included | verified absent (Misaki-only G2P) |
+| espeak-ng 1.52.0.1 (via espeak-rs-sys 0.1.9 Daymark fork) | **GPL-3.0-or-later** | **included** | English OOV G2P fallback and compiled `espeak-ng-data`; full text in `licenses/GPL-3.0.txt` |
 | Capacitor core/cli/android/app | MIT | compiled | |
 | AndroidX/Google libraries | Apache-2.0 | compiled | |
 | Fonts (Fraunces, Plus Jakarta Sans, DM Mono) | SIL OFL-1.1 | asset | license files in `src/fonts` |
