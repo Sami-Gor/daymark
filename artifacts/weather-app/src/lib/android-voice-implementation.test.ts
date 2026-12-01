@@ -86,7 +86,7 @@ describe('android voice input implementation', () => {
       'ParakeetSpeechRecognitionPlugin',
     ]);
     // V2 does not register a system-TTS fallback; French/Spanish narration is
-    // explicitly unavailable and is planned for a future version.
+    // explicitly unavailable until the planned V2.2 work.
     expect(registrations).not.toContain('SystemSpeechPlugin');
     // The plugin's own Capacitor name is the one the web layer calls.
     const plugin = readFileSync(

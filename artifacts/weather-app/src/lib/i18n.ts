@@ -7,9 +7,8 @@ import es from '@/locales/es';
  * plain `translate()` function with no framework dependency. The React binding
  * lives in hooks/use-locale.tsx.
  *
- * The web/PWA persists two non-sensitive display preferences: the language code
- * (`daymark.locale`) and the temperature unit (`daymark.unit`, see
- * lib/unit-preference.ts). Location, queries and identity are never stored.
+ * The only thing the web/PWA persists is the language code (`daymark.locale`),
+ * a non-sensitive display preference — never location, queries or identity.
  * The Android voice module separately keeps a private microphone-requested flag
  * in SharedPreferences (`daymark.permissions`), documented in the privacy policy.
  */
@@ -22,6 +21,13 @@ export const LOCALE_STORAGE_KEY = 'daymark.locale';
 
 /* Language tag used for SpeechSynthesisUtterance.lang and recognition.lang. */
 export const SPEECH_LANGS: Record<Locale, string> = {
+  en: 'en-GB',
+  fr: 'fr-FR',
+  es: 'es-ES',
+};
+
+/* Narration locale; em_alex is requested with the es-ES interface locale. */
+export const TTS_LANGS: Record<Locale, string> = {
   en: 'en-GB',
   fr: 'fr-FR',
   es: 'es-ES',

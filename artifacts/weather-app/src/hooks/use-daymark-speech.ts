@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useState } from 'react';
 
 import { Capacitor, type PluginListenerHandle } from '@capacitor/core';
+import { App as CapacitorApp } from '@capacitor/app';
 
 import { DaymarkVoice } from '@/lib/daymark-voice';
 import type { SpeechEngine } from '@/lib/speech-engine';
@@ -10,10 +11,10 @@ import { initialSpeechUiState, reduceSpeechUi } from '@/lib/speech-ui-state';
 /*
  * Android narration hook.
  *
- * The web/PWA demo has no voice features. On Android, English narration uses
- * the bundled Kokoro engine. French and Spanish narration is unavailable in
- * V2 (planned for a future version) and intentionally has no Android system-TTS or browser
- * fallback.
+ * The web/PWA demo has no voice features. On Android, English, French and
+ * Spanish narration use the bundled Kokoro engine with locale-specific
+ * phonemisation and voices. There is intentionally no Android system-TTS or
+ * browser fallback.
  */
 export function useDaymarkSpeech() {
   const androidNative = Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
@@ -22,7 +23,13 @@ export function useDaymarkSpeech() {
       ? createSpeechRouter(
           { isNativePlatform: true, platform: 'android' },
           {
-            isAvailable: async () => (await DaymarkVoice.isAvailable()).available,
+            isAvailable: async () => {
+              const availability = await DaymarkVoice.isAvailable();
+              return {
+                available: availability.available === true,
+                reason: availability.reason,
+              };
+            },
             speak: async (text, lang, segments) => {
               await DaymarkVoice.speak({ text, lang, segments });
             },
@@ -53,6 +60,11 @@ export function useDaymarkSpeech() {
       } else {
         void created.remove();
       }
+    }).catch(() => {
+      if (active) {
+        setErrorCode('native-unavailable');
+        dispatch({ type: 'failed' });
+      }
     });
     return () => {
       active = false;
@@ -61,6 +73,26 @@ export function useDaymarkSpeech() {
   }, [androidNative]);
 
   useEffect(() => () => router?.stop(), [router]);
+
+  // Narration must not continue when the Android app is backgrounded.
+  useEffect(() => {
+    if (!androidNative) return;
+    let active = true;
+    let handle: PluginListenerHandle | undefined;
+    void CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+      if (!isActive) {
+        router?.stop();
+        dispatch({ type: 'stopped' });
+      }
+    }).then((created) => {
+      if (active) handle = created;
+      else void created.remove();
+    }).catch(() => undefined);
+    return () => {
+      active = false;
+      void handle?.remove();
+    };
+  }, [androidNative, router]);
 
   const speak = useCallback(
     (text: string, lang?: string) => {
