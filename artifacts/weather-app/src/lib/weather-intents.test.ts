@@ -28,6 +28,9 @@ const HOURS = ['08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '1
   '16:00', '17:00', '18:00', '19:00', '20:00', '21:00', '22:00', '23:00']
   .map((time) => `2026-09-11T${time}`);
 
+/* 13:00 on 2026-09-11 at the fixture location (Europe/London, BST). */
+const FIXTURE_NOW = Date.UTC(2026, 8, 11, 12, 0);
+
 const DEFAULT_CURRENT = {
   time: '2026-09-11T13:00',
   temperature_2m: 18.4,
@@ -175,7 +178,7 @@ describe('getCurrentConditions', () => {
 
 describe('getRainSummary', () => {
   it('reports when rain is likely later today', () => {
-    const response = getRainSummary(buildWeather(), { locale: 'en-US' });
+    const response = getRainSummary(buildWeather(), { locale: 'en-US', now: FIXTURE_NOW });
     expect(response.spokenText).toContain('Rain is likely later today');
     expect(response.spokenText).toContain('5 PM');
     expect(response.spokenText).toContain('60%');
@@ -187,7 +190,7 @@ describe('getRainSummary', () => {
   it('reports no rain when probabilities stay low', () => {
     const response = getRainSummary(buildWeather({
       hourly: { ...DEFAULT_HOURLY, precipitation_probability: HOURS.map(() => 5) },
-    }));
+    }), { now: FIXTURE_NOW });
     expect(response.spokenText).toBe("Rain isn't expected for the rest of today.");
     expect(response.displayText).toBe('No rain expected');
     expect(response.data?.expected).toBe(false);
@@ -198,7 +201,7 @@ describe('getRainSummary', () => {
     const response = getRainSummary(buildWeather({
       current: { ...DEFAULT_CURRENT, precipitation: 0.6 },
       hourly: { ...DEFAULT_HOURLY, precipitation_probability: HOURS.map(() => 10) },
-    }));
+    }), { now: FIXTURE_NOW });
     expect(response.spokenText).toContain("It's raining now.");
     expect(response.data?.rainingNow).toBe(true);
   });
@@ -212,7 +215,7 @@ describe('getRainSummary', () => {
 
 describe('getUVSummary', () => {
   it('reports an active protection window with the reused threshold logic', () => {
-    const response = getUVSummary(buildWeather(), { locale: 'en-US' });
+    const response = getUVSummary(buildWeather(), { locale: 'en-US', now: FIXTURE_NOW });
     expect(response.spokenText).toContain('The UV index is 4 (moderate).');
     expect(response.spokenText).toContain('Sun protection is recommended until 5 PM.');
     expect(response.data?.status).toBe('active');
@@ -222,7 +225,7 @@ describe('getUVSummary', () => {
   it('reports a future protection window', () => {
     const response = getUVSummary(buildWeather({
       current: { ...DEFAULT_CURRENT, time: '2026-09-11T08:00', uv_index: 0 },
-    }), { locale: 'en-US' });
+    }), { locale: 'en-US', now: Date.UTC(2026, 8, 11, 7, 0) });
     expect(response.spokenText).toContain('between 11 AM and 5 PM');
     expect(response.data?.status).toBe('future');
   });
@@ -230,7 +233,7 @@ describe('getUVSummary', () => {
   it('reports a protection window that has passed', () => {
     const response = getUVSummary(buildWeather({
       current: { ...DEFAULT_CURRENT, time: '2026-09-11T18:00', uv_index: 1 },
-    }), { locale: 'en-US' });
+    }), { locale: 'en-US', now: Date.UTC(2026, 8, 11, 17, 0) });
     expect(response.spokenText).toContain('has passed');
     expect(response.data?.status).toBe('past');
   });
@@ -239,7 +242,7 @@ describe('getUVSummary', () => {
     const response = getUVSummary(buildWeather({
       current: { ...DEFAULT_CURRENT, uv_index: 1 },
       hourly: { ...DEFAULT_HOURLY, uv_index: HOURS.map(() => 1) },
-    }));
+    }), { now: FIXTURE_NOW });
     expect(response.spokenText).toContain('No sun protection window is expected today.');
     expect(response.data?.status).toBe('none');
   });
@@ -276,7 +279,7 @@ describe('getAirQualitySummary', () => {
 
 describe('getHourlySummary', () => {
   it('summarises trend, rain timing and UV change', () => {
-    const response = getHourlySummary(buildWeather(), { locale: 'en-US' });
+    const response = getHourlySummary(buildWeather(), { locale: 'en-US', now: FIXTURE_NOW });
     expect(response.spokenText).toContain('Over the next 6 hours');
     expect(response.spokenText).toContain('cooling');
     expect(response.spokenText).toContain('Rain becomes likely around 5 PM.');
@@ -294,7 +297,7 @@ describe('getHourlySummary', () => {
 
 describe('getTomorrowSummary', () => {
   it('summarises tomorrow without narrating every value', () => {
-    const response = getTomorrowSummary(buildWeather());
+    const response = getTomorrowSummary(buildWeather(), { now: FIXTURE_NOW });
     expect(response.spokenText).toContain('Tomorrow looks rainy');
     expect(response.spokenText).toContain('high of 17 degrees Celsius');
     expect(response.spokenText).toContain('low of 10 degrees Celsius');
@@ -309,9 +312,192 @@ describe('getTomorrowSummary', () => {
   });
 });
 
+describe('calendar-day scope at the weather location', () => {
+  const DEFAULT_DAYS = [
+    { date: '2026-09-10', max: 29, min: 19 },
+    { date: '2026-09-11', max: 21, min: 11 },
+    { date: '2026-09-12', max: 14, min: 4 },
+    { date: '2026-09-13', max: 25, min: 15 },
+  ];
+
+  function dayWeather(options: {
+    timezone?: string | null;
+    days?: Array<{ date: string; max: number; min: number }>;
+    currentTime?: string | null;
+  } = {}): WeatherPayload {
+    const days = options.days ?? DEFAULT_DAYS;
+    return {
+      ...buildWeather({
+        current: { ...DEFAULT_CURRENT, time: options.currentTime ?? `${days[0].date}T13:00` },
+        hourly: {},
+      }),
+      timezone: 'timezone' in options ? options.timezone : 'Europe/London',
+      timezone_abbreviation: null,
+      utc_offset_seconds: null,
+      daily: {
+        time: days.map((day) => day.date),
+        weather_code: days.map(() => 3),
+        temperature_2m_max: days.map((day) => day.max),
+        temperature_2m_min: days.map((day) => day.min),
+        precipitation_probability_max: days.map(() => 0),
+      },
+    };
+  }
+
+  it('reads today from the weather location calendar, not the daily array position', () => {
+    const weather = dayWeather({ currentTime: '2026-09-11T13:00' });
+    const response = getTodayBriefing(weather, { now: FIXTURE_NOW });
+    expect(response.spokenText).toContain('High around 21 degrees Celsius');
+    expect(response.spokenText).toContain('low around 11 degrees Celsius');
+    // Index 0 is yesterday in this payload; it must not be presented as today.
+    expect(response.spokenText).not.toContain('High around 29');
+  });
+
+  it('reads tomorrow by location date even when the daily list starts elsewhere', () => {
+    const weather = dayWeather({ currentTime: '2026-09-11T13:00' });
+    const response = getTomorrowSummary(weather, { now: FIXTURE_NOW });
+    expect(response.data?.date).toBe('2026-09-12');
+    expect(response.data?.high).toBe(14);
+    expect(response.spokenText).toContain('high of 14 degrees Celsius');
+    expect(response.spokenText).toContain('low of 4 degrees Celsius');
+  });
+
+  it('uses the weather location timezone, not the device timezone', () => {
+    // 2026-09-11 23:30 UTC: Tokyo is already 08:30 on 12 Sep, New York is
+    // still 19:30 on 11 Sep. The device zone in this test process is neither.
+    const instant = Date.UTC(2026, 8, 11, 23, 30);
+    const tokyo = dayWeather({
+      timezone: 'Asia/Tokyo',
+      days: [
+        { date: '2026-09-12', max: 20, min: 10 },
+        { date: '2026-09-13', max: 21, min: 11 },
+      ],
+      currentTime: '2026-09-12T08:30',
+    });
+    const newYork = dayWeather({
+      timezone: 'America/New_York',
+      days: [
+        { date: '2026-09-10', max: 18, min: 8 },
+        { date: '2026-09-11', max: 19, min: 9 },
+        { date: '2026-09-12', max: 20, min: 10 },
+      ],
+      currentTime: '2026-09-11T19:30',
+    });
+    const original = process.env.TZ;
+    try {
+      for (const deviceZone of ['UTC', 'America/Los_Angeles', 'Asia/Tokyo', 'Europe/London']) {
+        process.env.TZ = deviceZone;
+        expect(getTomorrowSummary(tokyo, { now: instant }).data?.date).toBe('2026-09-13');
+        expect(getTomorrowSummary(newYork, { now: instant }).data?.date).toBe('2026-09-12');
+      }
+    } finally {
+      if (original === undefined) delete process.env.TZ;
+      else process.env.TZ = original;
+    }
+  });
+
+  it('re-resolves the calendar day when the selected location changes', () => {
+    const instant = Date.UTC(2026, 8, 11, 23, 30);
+    const tokyo = dayWeather({
+      timezone: 'Asia/Tokyo',
+      days: [
+        { date: '2026-09-12', max: 20, min: 10 },
+        { date: '2026-09-13', max: 21, min: 11 },
+      ],
+    });
+    const losAngeles = dayWeather({
+      timezone: 'America/Los_Angeles',
+      days: [
+        { date: '2026-09-11', max: 24, min: 14 },
+        { date: '2026-09-12', max: 25, min: 15 },
+      ],
+    });
+    expect(getTomorrowSummary(tokyo, { now: instant }).data?.date).toBe('2026-09-13');
+    expect(getTomorrowSummary(losAngeles, { now: instant }).data?.date).toBe('2026-09-12');
+  });
+
+  it('crosses local midnight even when the payload clock is stale', () => {
+    const stale = dayWeather({ currentTime: '2026-09-11T23:50' });
+    // Still 23:50 on 11 Sep in London.
+    expect(getTomorrowSummary(stale, { now: Date.UTC(2026, 8, 11, 22, 50) }).data?.date).toBe('2026-09-12');
+    // Ten minutes later it is 00:10 on 12 Sep in London; the payload still says
+    // 23:50 on 11 Sep, but tomorrow is now 13 Sep.
+    const afterMidnight = Date.UTC(2026, 8, 11, 23, 10);
+    expect(getTomorrowSummary(stale, { now: afterMidnight }).data?.date).toBe('2026-09-13');
+    const today = getTodayBriefing(stale, { now: afterMidnight });
+    expect(today.spokenText).toContain('High around 14 degrees Celsius');
+    expect(today.spokenText).toContain('low around 4 degrees Celsius');
+  });
+
+  it('moves one calendar day across DST instead of adding 24 hours', () => {
+    const spring = dayWeather({
+      timezone: 'Europe/London',
+      days: [
+        { date: '2026-03-28', max: 10, min: 2 },
+        { date: '2026-03-29', max: 11, min: 3 },
+        { date: '2026-03-30', max: 12, min: 4 },
+      ],
+    });
+    // 12:00 GMT on 28 Mar; the next local day is the 23-hour 29 Mar.
+    expect(getTomorrowSummary(spring, { now: Date.UTC(2026, 2, 28, 12, 0) }).data?.date).toBe('2026-03-29');
+    const autumn = dayWeather({
+      timezone: 'Europe/London',
+      days: [
+        { date: '2026-10-24', max: 10, min: 2 },
+        { date: '2026-10-25', max: 11, min: 3 },
+        { date: '2026-10-26', max: 12, min: 4 },
+      ],
+    });
+    // 13:00 BST on 24 Oct; the next local day is the 25-hour 25 Oct.
+    expect(getTomorrowSummary(autumn, { now: Date.UTC(2026, 9, 24, 12, 0) }).data?.date).toBe('2026-10-25');
+  });
+
+  it('falls back to the provider clock when no zone metadata is available', () => {
+    const weather = dayWeather({ currentTime: '2026-09-11T13:00' });
+    const noZone = {
+      ...weather,
+      timezone: null,
+      timezone_abbreviation: null,
+      utc_offset_seconds: null,
+    };
+    expect(getTomorrowSummary(noZone, { now: Date.UTC(2026, 8, 11, 12, 0) }).data?.date).toBe('2026-09-12');
+  });
+
+  it('falls back to utc_offset_seconds when the IANA zone is missing', () => {
+    const weather = dayWeather({
+      currentTime: '2026-09-12T08:30',
+      days: [
+        { date: '2026-09-12', max: 20, min: 10 },
+        { date: '2026-09-13', max: 21, min: 11 },
+      ],
+    });
+    const offsetOnly = {
+      ...weather,
+      timezone: null,
+      timezone_abbreviation: null,
+      utc_offset_seconds: 9 * 60 * 60,
+    };
+    expect(getTomorrowSummary(offsetOnly, { now: Date.UTC(2026, 8, 11, 23, 30) }).data?.date).toBe('2026-09-13');
+  });
+
+  it('reports the limitation when neither a zone nor a location clock is available', () => {
+    const weather = dayWeather({ currentTime: '2026-09-11T13:00' });
+    const noClock = {
+      ...weather,
+      timezone: null,
+      timezone_abbreviation: null,
+      utc_offset_seconds: null,
+      current: { ...DEFAULT_CURRENT, time: null },
+    };
+    const response = getTomorrowSummary(noClock, { now: FIXTURE_NOW });
+    expect(response.data?.available).toBe(false);
+    expect(response.spokenText).toContain('unavailable');
+  });
+});
+
 describe('getTodayBriefing', () => {
   it('assembles a concise spoken rundown of the day', () => {
-    const response = getTodayBriefing(buildWeather(), { locationName: 'London', locale: 'en-US' });
+    const response = getTodayBriefing(buildWeather(), { locationName: 'London', locale: 'en-US', now: FIXTURE_NOW });
     expect(response.intent).toBe(DAYMARK_INTENTS.today);
     expect(response.spokenText).toContain('18 degrees Celsius in London');
     expect(response.spokenText).toContain('Rain is likely later today');
@@ -329,18 +515,19 @@ describe('getTodayBriefing', () => {
     const moderate = getTodayBriefing(buildWeather({ airQuality: { current: { us_aqi: 80 } } }), {
       locationName: 'London',
       locale: 'en',
+      now: FIXTURE_NOW,
     });
     expect(moderate.spokenText).toContain('Air quality is moderate.');
   });
 
   it('omits unavailable sections and escalates priority when needed', () => {
-    const quiet = getTodayBriefing(buildWeather({ airQuality: null, hourly: {} }));
+    const quiet = getTodayBriefing(buildWeather({ airQuality: null, hourly: {} }), { now: FIXTURE_NOW });
     expect(quiet.spokenText).not.toContain('Air quality');
     const stormy = getTodayBriefing(buildWeather({
       current: { ...DEFAULT_CURRENT, precipitation: 0.8 },
       hourly: { ...DEFAULT_HOURLY, precipitation_probability: HOURS.map(() => 80) },
       airQuality: { current: { us_aqi: 180 } },
-    }));
+    }), { now: FIXTURE_NOW });
     expect(stormy.priority).toBe('high');
     expect(stormy.spokenText).toContain('Air quality is');
   });
@@ -373,12 +560,12 @@ describe('alerts integration', () => {
   });
 
   it('includes a risk near the start of the today briefing and omits it when clear', () => {
-    const windyBriefing = getTodayBriefing(windy, { locationName: 'London', locale: 'en-US' });
+    const windyBriefing = getTodayBriefing(windy, { locationName: 'London', locale: 'en-US', now: FIXTURE_NOW });
     expect(windyBriefing.spokenText).toContain('Strong winds expected');
     expect(windyBriefing.spokenText.indexOf('Strong winds expected')).toBeLessThan(windyBriefing.spokenText.indexOf('Rain'));
     expect(windyBriefing.data?.alerts).toBeTruthy();
 
-    const clearBriefing = getTodayBriefing(buildWeather(), { locationName: 'London', locale: 'en-US' });
+    const clearBriefing = getTodayBriefing(buildWeather(), { locationName: 'London', locale: 'en-US', now: FIXTURE_NOW });
     expect(clearBriefing.spokenText).not.toContain('Strong winds');
     expect(clearBriefing.spokenText).not.toContain('No severe weather');
   });
@@ -470,9 +657,17 @@ describe('resolveIntentTranscript', () => {
     const uvIntent = resolveIntentTranscript('When do I need sun protection?');
     expect(rainIntent).toBe(DAYMARK_INTENTS.rain);
     expect(uvIntent).toBe(DAYMARK_INTENTS.uv);
-    const rain = getIntentResponse(rainIntent as DaymarkIntentId, tokyo, { locationName: 'Tokyo', locale: 'en-US' });
+    const rain = getIntentResponse(rainIntent as DaymarkIntentId, tokyo, {
+      locationName: 'Tokyo',
+      locale: 'en-US',
+      now: Date.UTC(2026, 8, 11, 8, 0),
+    });
     expect(rain.spokenText).toContain('5 PM');
-    const uv = getIntentResponse(uvIntent as DaymarkIntentId, tokyo, { locationName: 'Tokyo', locale: 'en-US' });
+    const uv = getIntentResponse(uvIntent as DaymarkIntentId, tokyo, {
+      locationName: 'Tokyo',
+      locale: 'en-US',
+      now: Date.UTC(2026, 8, 11, 8, 0),
+    });
     expect(uv.spokenText).toContain('between 11 AM and 5 PM');
   });
 });

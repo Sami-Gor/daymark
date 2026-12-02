@@ -608,6 +608,86 @@ export function getLocationLocalDate(value?: string | null): string | null {
   return `${date.getUTCFullYear()}-${padLocationPart(date.getUTCMonth() + 1)}-${padLocationPart(date.getUTCDate())}`;
 }
 
+export type LocationClockReading = {
+  /** Calendar date (YYYY-MM-DD) at the forecast location. */
+  date: string;
+  /** Wall-clock time (YYYY-MM-DDTHH:mm) at the forecast location. */
+  time: string;
+  /** Payload field that supplied the zone, for honest fallback reporting. */
+  source: 'timezone' | 'utc_offset';
+};
+
+/*
+ * Current wall clock at the forecast location from an explicit instant.
+ *
+ * Prefers the IANA zone reported by the weather provider (`timezone=auto`),
+ * which follows the location's own DST rules. Falls back to the provider's
+ * `utc_offset_seconds` (the offset at fetch time) when the zone is missing or
+ * unknown. Returns null rather than guessing a zone when neither is available.
+ */
+export function getLocationClockReading(
+  location?: LocationClock | null,
+  now: number = Date.now(),
+): LocationClockReading | null {
+  const timezone = location?.timezone;
+  if (timezone) {
+    try {
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: timezone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      }).formatToParts(new Date(now));
+      const pick = (type: string) => parts.find((part) => part.type === type)?.value;
+      const year = pick('year');
+      const month = pick('month');
+      const day = pick('day');
+      const hour = pick('hour') === '24' ? '00' : pick('hour');
+      const minute = pick('minute');
+      if (year && month && day && hour && minute) {
+        return {
+          date: `${year}-${month}-${day}`,
+          time: `${year}-${month}-${day}T${hour}:${minute}`,
+          source: 'timezone',
+        };
+      }
+    } catch {
+      // Unknown IANA zone: fall through to the numeric offset.
+    }
+  }
+  const offset = location?.utc_offset_seconds;
+  if (typeof offset === 'number' && Number.isFinite(offset)) {
+    const shifted = new Date(now + offset * 1000);
+    const date = `${shifted.getUTCFullYear()}-${padLocationPart(shifted.getUTCMonth() + 1)}-${padLocationPart(shifted.getUTCDate())}`;
+    return {
+      date,
+      time: `${date}T${padLocationPart(shifted.getUTCHours())}:${padLocationPart(shifted.getUTCMinutes())}`,
+      source: 'utc_offset',
+    };
+  }
+  return null;
+}
+
+/*
+ * Move by whole calendar dates in the location's calendar.
+ *
+ * Calendar-day arithmetic must not go through local-time epoch milliseconds:
+ * a DST change makes one local day 23 or 25 hours long, but "tomorrow" is
+ * still the next date on the calendar. Date.UTC is used only as a civil-date
+ * calculator here; no timezone conversion happens.
+ */
+export function addCalendarDays(date: string, days: number): string | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date.trim());
+  if (!match) return null;
+  const [, year, month, day] = match;
+  const shifted = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day) + days));
+  if (Number.isNaN(shifted.getTime())) return null;
+  return `${shifted.getUTCFullYear()}-${padLocationPart(shifted.getUTCMonth() + 1)}-${padLocationPart(shifted.getUTCDate())}`;
+}
+
 export function getLocationLocalHour(value?: string | null): number | null {
   const ms = locationTimeMs(value);
   return ms == null ? null : new Date(ms).getUTCHours();
@@ -647,35 +727,7 @@ export function getCurrentLocationTime(
   now: number = Date.now(),
 ): string | null {
   if (currentTime && locationTimeMs(currentTime) != null) return currentTime;
-  const timezone = location?.timezone;
-  if (timezone) {
-    try {
-      const parts = new Intl.DateTimeFormat('en-CA', {
-        timeZone: timezone,
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: false,
-      }).formatToParts(new Date(now));
-      const pick = (type: string) => parts.find((part) => part.type === type)?.value;
-      const year = pick('year');
-      const month = pick('month');
-      const day = pick('day');
-      const hour = pick('hour') === '24' ? '00' : pick('hour');
-      const minute = pick('minute');
-      if (year && month && day && hour && minute) return `${year}-${month}-${day}T${hour}:${minute}`;
-    } catch {
-      // Unknown IANA zone: fall through to the numeric offset.
-    }
-  }
-  const offset = location?.utc_offset_seconds;
-  if (typeof offset === 'number') {
-    const shifted = new Date(now + offset * 1000);
-    return `${shifted.getUTCFullYear()}-${padLocationPart(shifted.getUTCMonth() + 1)}-${padLocationPart(shifted.getUTCDate())}T${padLocationPart(shifted.getUTCHours())}:${padLocationPart(shifted.getUTCMinutes())}`;
-  }
-  return null;
+  return getLocationClockReading(location, now)?.time ?? null;
 }
 
 export function shortDay(value?: string | null, index = 0, locale: Locale = 'en'): string {

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  addCalendarDays,
   addLocationHours,
   airContext,
   airLevel,
@@ -15,6 +16,7 @@ import {
   formatLocationDate,
   formatLocationTime,
   getCurrentLocationTime,
+  getLocationClockReading,
   getLocationLocalDate,
   getLocationLocalHour,
   getSunProtectionWindow,
@@ -688,6 +690,34 @@ describe('location time utilities', () => {
 
   it('prefers the API current time when present', () => {
     expect(getCurrentLocationTime('2026-09-11T15:00', { timezone: 'UTC' }, 0)).toBe('2026-09-11T15:00');
+  });
+
+  it('reads the location calendar date and wall clock from an explicit instant', () => {
+    const now = Date.UTC(2026, 8, 11, 23, 30);
+    expect(getLocationClockReading({ timezone: 'Asia/Tokyo' }, now)).toEqual({
+      date: '2026-09-12',
+      time: '2026-09-12T08:30',
+      source: 'timezone',
+    });
+    expect(getLocationClockReading({ timezone: 'America/New_York' }, now)).toEqual({
+      date: '2026-09-11',
+      time: '2026-09-11T19:30',
+      source: 'timezone',
+    });
+    expect(getLocationClockReading({ timezone: null, utc_offset_seconds: 32_400 }, now)).toEqual({
+      date: '2026-09-12',
+      time: '2026-09-12T08:30',
+      source: 'utc_offset',
+    });
+    expect(getLocationClockReading({}, now)).toBeNull();
+  });
+
+  it('adds calendar days without assuming a 24-hour local day', () => {
+    expect(addCalendarDays('2026-03-28', 1)).toBe('2026-03-29'); // UK spring forward
+    expect(addCalendarDays('2026-10-25', 1)).toBe('2026-10-26'); // UK fall back
+    expect(addCalendarDays('2026-12-31', 1)).toBe('2027-01-01');
+    expect(addCalendarDays('2028-02-28', 1)).toBe('2028-02-29');
+    expect(addCalendarDays('not-a-date', 1)).toBeNull();
   });
 
   it('selects Today and Tomorrow from the location daily list', () => {

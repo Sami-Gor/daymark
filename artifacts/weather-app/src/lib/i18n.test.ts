@@ -163,10 +163,12 @@ describe('localized intent output', () => {
   });
 
   it('localizes the UV and alert intents', () => {
-    const uv = getIntentResponse('daymark.uv', WEATHER, { locale: 'es' });
+    // 2026-09-07 12:00 in the fixture location (Europe/London, BST).
+    const fixtureNow = Date.UTC(2026, 8, 7, 11, 0);
+    const uv = getIntentResponse('daymark.uv', WEATHER, { locale: 'es', now: fixtureNow });
     expect(uv.title).toBe('Protección solar');
     expect(uv.spokenText).toContain('índice UV');
-    const tomorrow = getTomorrowSummary(WEATHER, { locale: 'fr' });
+    const tomorrow = getTomorrowSummary(WEATHER, { locale: 'fr', now: fixtureNow });
     expect(tomorrow.title).toBe('Demain');
     expect(tomorrow.spokenText).toContain('Demain');
   });

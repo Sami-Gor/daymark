@@ -1,9 +1,11 @@
 import {
+  addCalendarDays,
   airLevel,
   compareLocationTimes,
   displayTempWithUnit,
   formatLocationTime,
   getCurrentLocationTime,
+  getLocationClockReading,
   getLocationLocalDate,
   getSunProtectionWindow,
   temperaturePhrase,
@@ -63,6 +65,12 @@ export type DaymarkIntentResponse = {
 export type IntentContext = {
   locationName?: string | null;
   localTime?: string | null;
+  /**
+   * Epoch milliseconds used to resolve the location's current local day.
+   * Defaults to Date.now(). Tests and future adapters can pin it without
+   * changing the payload or the device timezone.
+   */
+  now?: number | null;
   unit?: Unit;
   locale?: string | string[] | null;
 };
@@ -72,6 +80,45 @@ const DEFAULT_UNIT: Unit = 'celsius';
 function translator(context: IntentContext): { t: Translate; locale: ReturnType<typeof resolveLocale> } {
   const locale = resolveLocale(context.locale);
   return { locale, t: (key: TranslationKey, params) => translate(locale, key, params) };
+}
+
+/* One clock reading per response, so midnight cannot split an answer. */
+function resolveIntentNow(context: IntentContext): number {
+  return typeof context.now === 'number' && Number.isFinite(context.now) ? context.now : Date.now();
+}
+
+function withResolvedNow(context: IntentContext): IntentContext {
+  return typeof context.now === 'number' && Number.isFinite(context.now) ? context : { ...context, now: resolveIntentNow(context) };
+}
+
+/*
+ * "Now" in the forecast location, used for every calendar-day decision.
+ *
+ * The provider's `timezone=auto` response carries the location's IANA zone and
+ * `utc_offset_seconds`. Prefer a wall clock derived from that zone and the
+ * current instant so a stale payload (for example one fetched before local
+ * midnight) cannot move "today" or "tomorrow" onto the wrong date. Only when
+ * the payload has no usable zone do we fall back to the provider's own
+ * `current.time`, then to a caller-supplied location-local time.
+ */
+function locationDayContext(
+  weather: WeatherPayload,
+  context: IntentContext,
+): { currentTime: string | null; today: string | null } {
+  const now = resolveIntentNow(context);
+  const reading = getLocationClockReading(weather, now);
+  const currentTime = reading?.time
+    ?? getCurrentLocationTime(weather.current?.time, weather, now)
+    ?? context.localTime
+    ?? null;
+  return { currentTime, today: reading?.date ?? getLocationLocalDate(currentTime) };
+}
+
+/* Index of the forecast day whose location-local date is `date`, or -1. */
+function dailyIndexForDate(weather: WeatherPayload, date: string | null): number {
+  if (!date) return -1;
+  const times = weather.daily?.time ?? [];
+  return times.findIndex((time) => getLocationLocalDate(time) === date);
 }
 
 function convertTemperature(value: number | null | undefined, unit: Unit): number | null {
@@ -175,8 +222,9 @@ export function getRainSummary(weather: WeatherPayload, context: IntentContext =
   const hourly = weather.hourly ?? {};
   const times = hourly.time ?? [];
   const probabilities = hourly.precipitation_probability ?? [];
-  const currentTime = getCurrentLocationTime(weather.current?.time, weather) ?? context.localTime ?? times[0] ?? null;
-  const today = getLocationLocalDate(currentTime);
+  const { currentTime, today: locationToday } = locationDayContext(weather, context);
+  const referenceTime = currentTime ?? times[0] ?? null;
+  const today = locationToday ?? getLocationLocalDate(referenceTime);
   const rainingNow = (weather.current?.precipitation ?? 0) > 0;
 
   let maxProbability = -1;
@@ -188,7 +236,7 @@ export function getRainSummary(weather: WeatherPayload, context: IntentContext =
     const probability = probabilities[index];
     if (!time || probability == null || Number.isNaN(probability)) continue;
     if (today && getLocationLocalDate(time) !== today) continue;
-    if (currentTime && compareLocationTimes(time, currentTime) < 0) continue;
+    if (referenceTime && compareLocationTimes(time, referenceTime) < 0) continue;
     known += 1;
     if (probability > maxProbability) {
       maxProbability = probability;
@@ -329,8 +377,8 @@ export function getUVSummary(weather: WeatherPayload, context: IntentContext = {
   const { t, locale } = translator(context);
   const currentUv = weather.current?.uv_index;
   const level = uvLevel(currentUv, locale);
-  const protection = getSunProtectionWindow(weather.hourly?.time, weather.hourly?.uv_index, weather.current?.time);
-  const currentTime = getCurrentLocationTime(weather.current?.time, weather) ?? context.localTime ?? null;
+  const { currentTime } = locationDayContext(weather, context);
+  const protection = getSunProtectionWindow(weather.hourly?.time, weather.hourly?.uv_index, currentTime);
   const uvClause = currentUv == null || Number.isNaN(currentUv)
     ? ''
     : t('intent.uv.indexClause', { value: uvValue(currentUv, locale), level: level.label.toLowerCase() });
@@ -468,7 +516,7 @@ export function getHourlySummary(weather: WeatherPayload, context: IntentContext
   const unit = context.unit ?? DEFAULT_UNIT;
   const hourly = weather.hourly ?? {};
   const times = hourly.time ?? [];
-  const currentTime = getCurrentLocationTime(weather.current?.time, weather) ?? context.localTime ?? null;
+  const { currentTime } = locationDayContext(weather, context);
   const startIndex = currentTime
     ? Math.max(0, times.findIndex((time) => compareLocationTimes(time, currentTime) >= 0))
     : 0;
@@ -584,8 +632,17 @@ export function getTomorrowSummary(weather: WeatherPayload, context: IntentConte
   const { t, locale } = translator(context);
   const unit = context.unit ?? DEFAULT_UNIT;
   const daily = weather.daily ?? {};
-  const date = daily.time?.[1];
-  if (!date) {
+  /*
+   * "Tomorrow" is the next calendar date at the weather location, not the
+   * second row of the forecast array. The array may start on a different date
+   * (for example a payload fetched before local midnight), so resolve the date
+   * first and then find the row that represents it.
+   */
+  const { today } = locationDayContext(weather, context);
+  const tomorrow = today ? addCalendarDays(today, 1) : null;
+  const tomorrowIndex = dailyIndexForDate(weather, tomorrow);
+  const date = tomorrowIndex >= 0 ? daily.time?.[tomorrowIndex] : null;
+  if (!date || !tomorrow) {
     return unavailableResponse(
       DAYMARK_INTENTS.tomorrow,
       t('intent.title.tomorrow'),
@@ -594,11 +651,11 @@ export function getTomorrowSummary(weather: WeatherPayload, context: IntentConte
     );
   }
 
-  const code = daily.weather_code?.[1];
+  const code = daily.weather_code?.[tomorrowIndex];
   const condition = code == null ? null : weatherCopy(code, locale);
-  const high = daily.temperature_2m_max?.[1];
-  const low = daily.temperature_2m_min?.[1];
-  const rain = daily.precipitation_probability_max?.[1];
+  const high = daily.temperature_2m_max?.[tomorrowIndex];
+  const low = daily.temperature_2m_min?.[tomorrowIndex];
+  const rain = daily.precipitation_probability_max?.[tomorrowIndex];
   const highSpoken = spokenTemperature(high, unit, locale);
   const lowSpoken = spokenTemperature(low, unit, locale);
   const adjectiveKey = conditionAdjectiveKey(code);
@@ -639,6 +696,7 @@ export function getTomorrowSummary(weather: WeatherPayload, context: IntentConte
 
 /* Today's briefing assembles the intent layer; risk comes right after current conditions. */
 export function getTodayBriefing(weather: WeatherPayload, context: IntentContext = {}): DaymarkIntentResponse {
+  context = withResolvedNow(context);
   const { t, locale } = translator(context);
   const current = getCurrentConditions(weather, context);
   const alerts = getAlertsSummary(weather, context);
@@ -654,8 +712,15 @@ export function getTodayBriefing(weather: WeatherPayload, context: IntentContext
    */
   const alertCount = typeof alerts.data?.count === 'number' ? alerts.data.count : 0;
   const unit = context.unit ?? DEFAULT_UNIT;
-  const maxSpoken = spokenTemperature(weather.daily?.temperature_2m_max?.[0], unit, locale);
-  const minSpoken = spokenTemperature(weather.daily?.temperature_2m_min?.[0], unit, locale);
+  /*
+   * The daily array is addressed by the location's current calendar date, not
+   * by index 0: a stale payload can still list yesterday first. If today is
+   * absent from the payload, omit the range rather than reading another day.
+   */
+  const { today } = locationDayContext(weather, context);
+  const todayIndex = dailyIndexForDate(weather, today);
+  const maxSpoken = spokenTemperature(todayIndex >= 0 ? weather.daily?.temperature_2m_max?.[todayIndex] : null, unit, locale);
+  const minSpoken = spokenTemperature(todayIndex >= 0 ? weather.daily?.temperature_2m_min?.[todayIndex] : null, unit, locale);
   const currentUv = weather.current?.uv_index;
   const uvLevelLabel = typeof uv.data?.level === 'string' ? uv.data.level : null;
   const aqi = typeof air.data?.aqi === 'number' ? air.data.aqi : null;
@@ -701,6 +766,7 @@ export function getIntentResponse(
   weather: WeatherPayload,
   context: IntentContext = {},
 ): DaymarkIntentResponse {
+  context = withResolvedNow(context);
   switch (intent) {
     case DAYMARK_INTENTS.today:
       return getTodayBriefing(weather, context);
@@ -783,6 +849,7 @@ export function getCombinedIntentResponse(
   weather: WeatherPayload,
   context: IntentContext = {},
 ): DaymarkIntentResponse {
+  context = withResolvedNow(context);
   const unique: DaymarkIntentId[] = [];
   for (const intent of intents) {
     if (!unique.includes(intent)) unique.push(intent);
