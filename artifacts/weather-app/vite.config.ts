@@ -134,6 +134,14 @@ export default defineConfig({
   build: {
     outDir: path.resolve(import.meta.dirname, 'dist/public'),
     emptyOutDir: true,
+    // Stock Android WebViews on API 29 (Chrome 74) and API 30 (Chrome 83)
+    // predate ES2020/ES2022 syntax. In particular, @radix-ui/react-collection
+    // emits a class static block (Chrome 94+) which makes the single app
+    // bundle fail to parse, leaving only a blank #root on those devices.
+    // es2019 also lowers optional chaining, nullish coalescing, private class
+    // fields and logical assignment so the bundle parses on the API 29/30
+    // baseline WebView. This does not change minSdk.
+    target: 'es2019',
   },
   server: {
     port,
