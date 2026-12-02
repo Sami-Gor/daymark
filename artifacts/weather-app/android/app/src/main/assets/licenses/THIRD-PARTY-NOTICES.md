@@ -11,12 +11,13 @@ and Spanish narration voices are included in the production release.
 ## Packaged with the app
 
 This notice is not only a repository document. Every Android APK and AAB built
-from `artifacts/weather-app/android` packages a copy of it and a copy of the
-full [Apache License 2.0](licenses/Apache-2.0.txt) at:
+from `artifacts/weather-app/android` packages a copy of it and copies of the
+full [Apache License 2.0](Apache-2.0.txt) and [GPL-3.0](GPL-3.0.txt) at:
 
 ```text
 assets/licenses/THIRD-PARTY-NOTICES.md
 assets/licenses/Apache-2.0.txt
+assets/licenses/GPL-3.0.txt
 ```
 
 All builds additionally package
@@ -30,8 +31,9 @@ assets is missing or has the wrong SHA-256.
 
 | Component | Version | Licence | Redistributed in | Notes |
 |---|---|---|---|---|
-| [Parakeet TDT 0.6B v3 (int8)](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) model weights | 0.6B v3, int8 | **CC BY 4.0** | V2 release App Bundle (install-time asset pack); not present in standalone APK builds | `encoder.int8.onnx`, `decoder.int8.onnx`, `joiner.int8.onnx`, `tokens.txt`. Fetched at build time by `android/kokoro-poc/scripts/fetch-parakeet-assets.sh` from the [sherpa-onnx release](https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2), archive SHA-256 `5793d0fd397c5778d2cf2126994d58e9d56b1be7c04d13c7a15bb1b4eafb16bf`. **Int8 form:** the redistributed files are the pre-quantised int8 ONNX export published in the sherpa-onnx release, not a conversion performed by Daymark; Daymark redistributes them unmodified. Attribution and licence link below. |
-| [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) runtime (Android AAR, patched by Daymark) | 1.13.8 + CVE-2026-108954 patch | **Apache-2.0** | V2 Android builds (release and debug POC) | **Modified by Daymark.** The redistributed AAR is `artifacts/weather-app/android/daymark-voice/libs/sherpa-onnx-1.13.8-daymark-cve-2026-108954.aar`, SHA-256 `5300c9133428525266470655d21148fce56210b5bb942ec58e4fa6a78af28bf8`, rebuilt from upstream `v1.13.8` commit `11afbd009a7f8c08f4bcf2fc1b265d0df4670fbf` with `patches/0001-joiner-width-validation.patch` (SHA-256 `fd58558bdb9a7b82be8c2bfe7890890ca01edfedd95797e285d313b0bacd9f99`). This is **not** the upstream release AAR (SHA-256 `633c24321e06b1fe79feafa03ea16cbc0f8a286641e2da3559bac91bdb13bd96`), which `fetch-sherpa-onnx.sh` refuses. The change adds joiner-output validation for CVE-2026-108954 / GHSA-f5q5-vp8g-wh4x. Full provenance and reproducible-build record: [`SHERPA-ONNX-PROVENANCE.md`](artifacts/weather-app/android/daymark-voice/SHERPA-ONNX-PROVENANCE.md). |
+| [Parakeet TDT 0.6B v3 (int8)](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) model weights | 0.6B v3, int8 | **CC BY 4.0** | V2 release App Bundle (install-time asset pack); not present in standalone APK builds | `encoder.int8.onnx`, `decoder.int8.onnx`, `joiner.int8.onnx`, `tokens.txt`. Fetched at build time by `android/kokoro-poc/scripts/fetch-parakeet-assets.sh` from the [Daymark immutable release](https://github.com/Sami-Gor/daymark/releases/download/parakeet-tdt-0.6b-v3-int8-v1/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2), archive SHA-256 `5793d0fd397c5778d2cf2126994d58e9d56b1be7c04d13c7a15bb1b4eafb16bf`. **Int8 form:** the redistributed files are the pre-quantised int8 ONNX export published in the pinned Daymark release asset, not a conversion performed by Daymark; Daymark redistributes them unmodified. Attribution and licence link below. |
+| [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) runtime (Android AAR, patched by Daymark) | 1.13.8 + Daymark patches 0001/0002 (0003 test-only) | **Apache-2.0** | V2 Android builds (release and debug POC) | **Modified by Daymark.** The redistributed AAR is `artifacts/weather-app/android/daymark-voice/libs/sherpa-onnx-1.13.8-daymark-cve-2026-108954.aar`, SHA-256 `8e1edb57a5ac1e779dd6b00a6267a2305e44e1ef1620095626e9c93e9497a398`, rebuilt from upstream `v1.13.8` commit `11afbd009a7f8c08f4bcf2fc1b265d0df4670fbf` with `patches/0001-joiner-width-validation.patch` (SHA-256 `fd58558bdb9a7b82be8c2bfe7890890ca01edfedd95797e285d313b0bacd9f99`) and `patches/0002-nemo-encoder-output-validation.patch` (SHA-256 `cc75b893552d628f7209874254f5515c1a80f8edd2309e926a60158064de0c73`). This is **not** the upstream release AAR (SHA-256 `633c24321e06b1fe79feafa03ea16cbc0f8a286641e2da3559bac91bdb13bd96`), which `fetch-sherpa-onnx.sh` refuses. The changes add joiner-output validation for CVE-2026-108954 / GHSA-f5q5-vp8g-wh4x and NeMo encoder-output validation. Full provenance and reproducible-build record: [`SHERPA-ONNX-PROVENANCE.md`](artifacts/weather-app/android/daymark-voice/SHERPA-ONNX-PROVENANCE.md). |
+| [eSpeak NG](https://github.com/espeak-ng/espeak-ng) (statically linked in the sherpa-onnx JNI) | commit `ed530aa113046142eb5115cf2fc9157854d0ffe1` | **GPL-3.0-or-later** | V2 Android builds (sherpa runtime; not Kokoro narration) | The sherpa-onnx JNI is built with TTS support and statically links eSpeak NG. No `espeak-ng-data` asset is packaged, and Daymark uses the Sherpa runtime only for Parakeet ASR. The full GPL-3.0 text is packaged at `licenses/GPL-3.0.txt`. |
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) (bundled in the patched sherpa-onnx AAR) | 1.28.2 | **MIT** | V2 Android builds (release and debug POC) | `lib/arm64-v8a/libonnxruntime.so`, arm64-v8a only; built from the `csukuangfj/onnxruntime-libs` v1.28.2 package recorded in `SHERPA-ONNX-PROVENANCE.md`. This is a separate copy from the ONNX Runtime statically linked into `libkokoro_jni.so`. |
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) (statically linked into `libkokoro_jni.so`) | 1.28.0 | **MIT** | V2 Android builds (release and debug POC) | Embedded by `ort-sys` 2.0.0-rc.13 (`ort` 2.0.0-rc.13); the shipped library reports `rel-1.28.0` / `1.28.0`. Not the same binary as the sherpa copy above. |
 | [pguso/kokoro](https://github.com/pguso/kokoro) runtime | `kokoro-en` 0.1.5, commit `b42bd5cf915163607cb51984cabf273dcf09755e` | Apache-2.0 | v1.0.0 and V2 Android builds (release and debug POC) | **Modified by Daymark.** `build-kokoro-android.sh` applies `scripts/kokoro-synth-phonemes.patch` (SHA-256 `7ef54b89873d3a7047c8f7cfabf09a20d44a80f3e772ac67b6e44810cbbf4de7`), adding a prephonemized synthesis entry point and removing narration/phoneme debug logging, and `patches/kokoro-loqui-g2p.patch` (SHA-256 `143b8d9613d882652cc4136c70a6dc62ce3d133945337eb2aebf756d85a6c5fc`), replacing the English eSpeak/Misaki backend with loqui-g2p and removing the eSpeak C translation unit from the build. `android/kokoro-poc/README.md` has the full build and licence matrix. |
@@ -39,7 +41,7 @@ assets is missing or has the wrong SHA-256.
 | `bm_fable.bin` narration voice | — | Apache-2.0 (per the model repository) | v1.0.0 and V2 Android builds (release and debug POC) | SHA-256 `f889083196807b4adb15e9204252165f503b8d33d3982e681c52443c49d798f1`. Per-voice training-data provenance is not documented upstream; unresolved, low risk. |
 | `ff_siwis.bin` French narration voice | — | **CC BY 4.0** via the SIWIS corpus | V2.5 production | SHA-256 `a35f5675ad08948e326ae75fd0ea16ba5d0042e4f76b5f3d1df77d0a48c54861`. Derived from the [SIWIS corpus](https://datashare.ed.ac.uk/handle/10283/2353); attribution is required. Attribution text is included below; staged by `fetch-kokoro-assets.sh` into the production asset path. |
 | `em_alex.bin` Spanish narration voice | — | **Apache-2.0** | V2.5 production | SHA-256 `27809e9eafdcbcfff90a3016c697568676531de2a2c39cee29c96c7bd6b83e95`. Exact `hexgrad/Kokoro-82M` voice style converted by `onnx-community/Kokoro-82M-v1.0-ONNX`; licensing/redistribution clearance is **owner-confirmed complete (2026-11-06)**. Apache-2.0 licence-copy, attribution and change-statement conditions remain. Included in the V2.5 production asset path; see [`docs/release/v2.1-em-alex-license-review.md`](docs/release/v2.1-em-alex-license-review.md). |
-| [loqui-g2p](https://crates.io/crates/loqui-g2p) (English G2P) | 0.4.0 | **MIT** (code); embedded misaki lexicons and G2P weights **Apache-2.0**; spaCy tokenizer rules MIT | V2 Android builds (compiled into `libkokoro_jni.so`; release and debug POC) | GPL-free English G2P for Kokoro: a Rust reimplementation of misaki's English pipeline with an embedded character-level neural OOV model. It replaces the previous eSpeak NG/espeak-rs-sys path; **no eSpeak source, crate, symbol or data is linked or packaged**. Embedded data: `misaki-{us,gb}_{gold,silver}.json` (misaki 0.9.4, Apache-2.0), `g2p-en-{us,gb}.safetensors` (PeterReid/graphemes_to_phonemes, Apache-2.0), `spacy-en-tokenizer.json` (spaCy 3.8.16, MIT) and `tagger-en.bin` (original to loqui). Full attribution and MIT text below. |
+| [loqui-g2p](https://crates.io/crates/loqui-g2p) (English G2P) | 0.4.0 | **MIT** (code); embedded misaki lexicons and G2P weights **Apache-2.0**; spaCy tokenizer rules MIT | V2 Android builds (compiled into `libkokoro_jni.so`; release and debug POC) | GPL-free English G2P for Kokoro: a Rust reimplementation of misaki's English pipeline with an embedded character-level neural OOV model. It replaces the previous eSpeak NG/espeak-rs-sys path; **no eSpeak source, crate, symbol or data is linked or packaged in `libkokoro_jni.so`**; the separate sherpa-onnx JNI is disclosed above. Embedded data: `misaki-{us,gb}_{gold,silver}.json` (misaki 0.9.4, Apache-2.0), `g2p-en-{us,gb}.safetensors` (PeterReid/graphemes_to_phonemes, Apache-2.0), `spacy-en-tokenizer.json` (spaCy 3.8.16, MIT) and `tagger-en.bin` (original to loqui). Full attribution and MIT text below. |
 | [Rust](https://www.rust-lang.org/) standard library and crates (`tokio`, `jni`, `log`, `android_logger`, `bincode`, `fancy-regex`, `regex`, `futures`, `pin-project`, `ndarray`, `serde`, `serde_json`, `unicode-normalization`, `libm`, `thiserror`, `loqui-g2p`, `quick-xml`, `ort`, `ort-sys`) | see `android/kokoro-poc/README.md` and `Cargo.lock` | MIT / Apache-2.0 | V2 Android builds (compiled into the native library; release and debug POC) | Compiled into the Kokoro native library, which both variants load. No GPL crate is linked: the previous `espeak-rs-sys`, `misaki-rs`, `cmudict-fast`, `language-tokenizer` and `waken_snowball` entries are gone. `jpreprocess` is **not** compiled in. |
 | [piper-plus-g2p](https://github.com/ayutaz/piper-plus) | 0.5.3, commit `751e5dfe3fac760ac1993083b93ad34d057ae80d` | **MIT** | V2 Android builds (compiled into the native library; release and debug POC) | French and Latin American Spanish G2P; no model. English G2P is loqui-g2p (above). The published crate does not contain a standalone `LICENSE` file; the exact upstream MIT text is reproduced below. |
 | [quick-xml](https://github.com/tafia/quick-xml) | 0.41.0 | **MIT** | V2 Android builds (compiled into the native library; release and debug POC) | Direct `piper-plus-g2p` dependency; exact MIT text reproduced below. |
@@ -174,7 +176,7 @@ The build-time fetch scripts pin and verify every downloaded artefact:
 | `decoder.int8.onnx` | `179e50c43d1a9de79c8a24149a2f9bac6eb5981823f2a2ed88d655b24248db4e` |
 | `joiner.int8.onnx` | `3164c13fc2821009440d20fcb5fdc78bff28b4db2f8d0f0b329101719c0948b3` |
 | `tokens.txt` | `d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d` |
-| `sherpa-onnx-1.13.8-daymark-cve-2026-108954.aar` (redistributed) | `5300c9133428525266470655d21148fce56210b5bb942ec58e4fa6a78af28bf8` |
+| `sherpa-onnx-1.13.8-daymark-cve-2026-108954.aar` (redistributed) | `8e1edb57a5ac1e779dd6b00a6267a2305e44e1ef1620095626e9c93e9497a398` |
 | `sherpa-onnx-1.13.8.aar` (upstream, refused) | `633c24321e06b1fe79feafa03ea16cbc0f8a286641e2da3559bac91bdb13bd96` |
 | `model_quantized.onnx` (Kokoro) | `fbae9257e1e05ffc727e951ef9b9c98418e6d79f1c9b6b13bd59f5c9028a1478` |
 | `bm_fable.bin` | `f889083196807b4adb15e9204252165f503b8d33d3982e681c52443c49d798f1` |
@@ -186,11 +188,14 @@ Apache-2.0 §4(b) requires modified files to carry prominent notices stating
 that Daymark changed them. Two Apache-2.0 components are modified:
 
 1. **sherpa-onnx 1.13.8** — patched for CVE-2026-108954 /
-   GHSA-f5q5-vp8g-wh4x. Patch:
+   GHSA-f5q5-vp8g-wh4x and NeMo encoder-output validation. Patches:
    `android/kokoro-poc/sherpa-onnx-cve-2026-108954/patches/0001-joiner-width-validation.patch`,
-   SHA-256 `fd58558bdb9a7b82be8c2bfe7890890ca01edfedd95797e285d313b0bacd9f99`.
-   Redistributed AAR SHA-256
-   `5300c9133428525266470655d21148fce56210b5bb942ec58e4fa6a78af28bf8`.
+   SHA-256 `fd58558bdb9a7b82be8c2bfe7890890ca01edfedd95797e285d313b0bacd9f99`;
+   `android/kokoro-poc/sherpa-onnx-cve-2026-108954/patches/0002-nemo-encoder-output-validation.patch`,
+   SHA-256 `cc75b893552d628f7209874254f5515c1a80f8edd2309e926a60158064de0c73`.
+   Patch 0003 (`22d1ea02ed05b508e4513540c5a3f9c948ba283d528f15918ce277aae733f0c6`)
+   is test-only. Redistributed AAR SHA-256
+   `8e1edb57a5ac1e779dd6b00a6267a2305e44e1ef1620095626e9c93e9497a398`.
    Full record: [`SHERPA-ONNX-PROVENANCE.md`](artifacts/weather-app/android/daymark-voice/SHERPA-ONNX-PROVENANCE.md).
 2. **pguso/kokoro `kokoro-en` 0.1.5** — adds
    `KokoroTts::synth_phonemes` for prephonemized French/Spanish input and
@@ -207,7 +212,7 @@ Community repository; Daymark does not modify the voice bytes.
 ## Exact third-party licence texts
 
 The full Apache License 2.0 text is kept in
-[`licenses/Apache-2.0.txt`](licenses/Apache-2.0.txt) and is packaged with every
+[`Apache-2.0.txt`](Apache-2.0.txt) and is packaged with every
 APK/AAB. It covers the sherpa-onnx runtime, the patched sherpa-onnx AAR, the
 pguso/kokoro runtime, the `em_alex` Spanish voice, the AndroidX/Google
 libraries and `class-variance-authority`.

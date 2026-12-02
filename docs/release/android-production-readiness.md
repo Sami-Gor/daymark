@@ -509,16 +509,21 @@ OPTIONAL hardening:
 | ONNX Runtime 1.28.2 | MIT | linked | build-time download |
 | `ort`/`ort-sys` | MIT OR Apache-2.0 | compiled | |
 | Rust crates (tokio, jni, log, android_logger, bincode, fancy-regex, regex, futures, pin-project, ndarray, serde, serde_json, unicode-normalization, libm, thiserror) | MIT/Apache-2.0 | compiled | permissive |
-| loqui-g2p 0.4.0 | **MIT** code; misaki lexicons/weights **Apache-2.0**; spaCy tokenizer rules MIT | compiled | English G2P; embedded data, no eSpeak source/crate/data. Attribution in `THIRD-PARTY-NOTICES.md` |
+| loqui-g2p 0.4.0 | **MIT** code; misaki lexicons/weights **Apache-2.0**; spaCy tokenizer rules MIT | compiled | Kokoro English G2P; embedded data, no eSpeak in `libkokoro_jni.so` (the separate sherpa JNI is disclosed below). Attribution in `THIRD-PARTY-NOTICES.md` |
 | Capacitor core/cli/android/app | MIT | compiled | |
 | AndroidX/Google libraries | Apache-2.0 | compiled | |
 | Fonts (Fraunces, Plus Jakarta Sans, DM Mono) | SIL OFL-1.1 | asset | license files in `src/fonts` |
 | GeoNames locality dataset (`localities-v1.json`) | CC BY 4.0 | asset | credited in the privacy pages; attribution obligation |
 
-No copyleft obligations in the distributed binary: the previous eSpeak NG GPL-3.0 dependency and its compiled data were removed in the V2.5 English G2P replacement. The residual licensing items
-are the undocumented per-voice training-data provenance of `bm_fable`
-(unresolved but low risk — official voice collection, Apache-2.0 declared) and
-the GeoNames attribution obligation.
+The Kokoro TTS library has no copyleft dependency: its English G2P uses
+loqui-g2p, not eSpeak. The separate sherpa-onnx JNI bundled for Parakeet ASR is
+built with its upstream TTS support and statically links eSpeak NG
+(GPL-3.0-or-later); that copyleft component is disclosed in the packaged
+notices, which include the full GPL-3.0 text. No `espeak-ng-data` asset is
+packaged, and Daymark does not use Sherpa TTS. The residual licensing items are
+the undocumented per-voice training-data provenance of `bm_fable` (unresolved
+but low risk — official voice collection, Apache-2.0 declared) and the GeoNames
+attribution obligation.
 
 ### V2 candidate licensing
 
@@ -529,7 +534,7 @@ summarises them.
 
 | Component | License | Redistributed | Notes |
 |---|---|---|---|
-| sherpa-onnx runtime and JNI | Apache-2.0 | V2 candidate asset | Licence notice retained in `THIRD-PARTY-NOTICES.md` |
+| sherpa-onnx runtime and JNI | Apache-2.0 plus statically linked eSpeak NG (GPL-3.0-or-later) | V2 candidate asset | Licence notice and GPL text retained in `THIRD-PARTY-NOTICES.md` |
 | ONNX Runtime Android shared libraries (bundled inside the sherpa runtime) | MIT | V2 candidate asset | Copyright notice retained; distinct from the build-time `ort` link above |
 | Bundled ASR model weights (Parakeet TDT 0.6B v3 int8) | CC-BY-4.0 | V2 candidate asset | Attribution, licence link and an indication of the int8 quantisation in `THIRD-PARTY-NOTICES.md` |
 

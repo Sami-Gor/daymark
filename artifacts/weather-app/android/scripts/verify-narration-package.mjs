@@ -22,7 +22,7 @@ for (const [asset, expected] of checks) {
   if (actual !== expected) { console.error('HASH MISMATCH ' + entry + ' ' + actual); failed = true; }
   else console.log('OK ' + entry + ' ' + actual);
 }
-for (const name of ['THIRD-PARTY-NOTICES.md', 'Apache-2.0.txt', 'MULTILINGUAL-VOICE-NOTICE.txt']) {
+for (const name of ['THIRD-PARTY-NOTICES.md', 'Apache-2.0.txt', 'GPL-3.0.txt', 'MULTILINGUAL-VOICE-NOTICE.txt']) {
   const entry = prefix + 'assets/licenses/' + name;
   if (!list.includes(entry)) { console.error('MISSING ' + entry); failed = true; } else console.log('OK ' + entry);
 }
