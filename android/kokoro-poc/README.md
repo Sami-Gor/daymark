@@ -13,7 +13,7 @@ Production facts:
 
 - model: `model_quantized.onnx` (SHA-256 verified by the fetch script)
 - voice: `bm_fable` (SHA-256 verified by the fetch script)
-- G2P: loqui-g2p 0.4.0 (MIT) — misaki-compatible lexicons plus an embedded neural OOV model, compiled into the JNI library (`android/kokoro-poc/patches/kokoro-loqui-g2p.patch`). No eSpeak source, crate, symbol or data.
+- G2P: loqui-g2p 0.4.0 (MIT) — misaki-compatible lexicons plus an embedded neural OOV model, compiled into the JNI library (`android/kokoro-poc/patches/kokoro-loqui-g2p.patch`). No eSpeak source, crate, symbol or data in `libkokoro_jni.so`; the separate sherpa ASR JNI is disclosed below.
 - the scripts populate **both** the production plugin module and the retained
   TWA rollback project, and fail clearly if the `daymark-voice` module is
   missing
@@ -36,7 +36,7 @@ adb logcat -s DaymarkKokoroTts
 |---|---|
 | pguso/kokoro (`kokoro-en`) | commit `b42bd5cf915163607cb51984cabf273dcf09755e`, crate 0.1.5 (Rust edition 2024) |
 | `ort` crate | 2.0.0-rc.13 (resolved from the crate's `2.0.0-rc.11` caret) |
-| ONNX Runtime | 1.28.2 for `aarch64-linux-android`, statically linked by `ort-sys` |
+| ONNX Runtime | 1.28.0 for `aarch64-linux-android`, statically linked by `ort-sys` |
 | Rust | 1.98.1 (`aarch64-linux-android` target) |
 | Android NDK | 29.0.14206865 (clang `aarch64-linux-android26`) |
 | loqui-g2p | 0.4.0, MIT code + Apache-2.0 embedded misaki lexicons and G2P weights (see `THIRD-PARTY-NOTICES.md`) |
@@ -114,9 +114,9 @@ and voice packs.
 
 Licensing: loqui-g2p is MIT; its embedded misaki 0.9.4 lexicons and English G2P
 logic are Apache-2.0, its spaCy tokenizer rules are MIT, and its tagger weights
-are original. No GPL code or data is linked. Full attribution and licence
+are original. No GPL code or data is linked in `libkokoro_jni.so`. Full attribution and licence
 texts are in `THIRD-PARTY-NOTICES.md`; the previous
-`licenses/GPL-3.0.txt` files were removed with the eSpeak dependency.
+`licenses/GPL-3.0.txt` file was removed with the Kokoro eSpeak dependency. The separate sherpa ASR JNI statically links eSpeak NG (GPL-3.0-or-later), and its GPL-3.0 text is packaged at `assets/licenses/GPL-3.0.txt`.
 
 ## JNI / FFI architecture
 
@@ -221,13 +221,13 @@ and were not rebuilt in this pass.
 | pguso/kokoro (`kokoro-en` 0.1.5) | Apache-2.0 | Yes (compiled) | Attribution required |
 | Kokoro model weights (`model_quantized.onnx`) | Apache-2.0 | Yes (asset) | hexgrad/onnx-community release; verify upstream card |
 | `bm_fable.bin` voice | Apache-2.0 (per model repo) | Yes (asset) | Per-voice training-data provenance is not documented upstream — review |
-| ONNX Runtime 1.28.2 (static) | MIT | Yes (linked) | Downloaded by `ort-sys` at build time |
+| ONNX Runtime 1.28.0 (static) | MIT | Yes (linked) | Downloaded by `ort-sys` at build time |
 | `ort` / `ort-sys` | MIT OR Apache-2.0 | Yes (compiled) | |
 | tokio, log, android_logger, jni, bincode, fancy-regex, regex, futures, pin-project, ndarray, serde, serde_json, unicode-normalization, libm, thiserror | MIT / Apache-2.0 | Yes (compiled) | Permissive |
 | loqui-g2p 0.4.0 | MIT (code); embedded misaki lexicons/weights Apache-2.0; spaCy tokenizer rules MIT | Yes (compiled) | English G2P; embedded data, no eSpeak source/crate/data |
-| ~~espeak-ng 1.52.0.1 / espeak-rs-sys 0.1.9~~ | ~~GPL-3.0-or-later~~ | **Removed** | Replaced by loqui-g2p in V2.5; no GPL text or data ships |
+| ~~espeak-ng 1.52.0.1 / espeak-rs-sys 0.1.9~~ | ~~GPL-3.0-or-later~~ | **Removed** | Replaced by loqui-g2p in the Kokoro JNI; the old root GPL text was removed. The separate sherpa ASR JNI statically links eSpeak NG (GPL-3.0-or-later). |
 
-No GPL component is linked or packaged. The remaining open question is the
+No GPL component is linked or packaged in the Kokoro JNI. The separate sherpa ASR JNI statically links eSpeak NG (GPL-3.0-or-later); the packaged notice discloses it and includes `GPL-3.0.txt`. The remaining open question is the
 per-voice training-data provenance of `bm_fable`, which upstream does not
 document.
 
@@ -240,7 +240,7 @@ document.
 | G2P | Piper/espeak-ng data | loqui-g2p (MIT) misaki lexicons + embedded neural OOV |
 | Initialization on this emulator | **Aborted** (`FORTIFY: pthread_mutex_lock called on a destroyed mutex`) on API 35 and 36, both AAR variants | **READY**, repeats cleanly |
 | AAB increase | ~+101 MB (static-link build) | ~+79.1 MB |
-| Licensing concerns | GPL-3.0 `espeak-ng-data`, CC-BY-SA voice dataset | No GPL: loqui-g2p (MIT/Apache-2.0) replaced eSpeak; per-voice provenance undocumented |
+| Licensing concerns | GPL-3.0 `espeak-ng-data`, CC-BY-SA voice dataset | No GPL in the Kokoro path: loqui-g2p (MIT/Apache-2.0) replaced eSpeak; the separate sherpa ASR JNI has eSpeak NG (GPL-3.0-or-later); per-voice provenance undocumented |
 | Model quality expectation | Piper medium, robust G2P for OOV words | Kokoro-82M int8; natural prosody; embedded neural OOV covers unusual words |
 
 ## Limitations

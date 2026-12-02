@@ -2,12 +2,17 @@
 
 This guide describes how to build the Daymark V2 Android App Bundle from a clean
 checkout, with pinned tools and verifiable inputs. It is written against commit
-`baf83e9cacbba440e609943fdeeed22b942cfa13` (V2 head at the time of writing)
+`baf83e9cacbba440e609943fdeeed22b942cfa13` (historical V2.1-era audit; not the V2.5 head)
 and the production Capacitor project at `artifacts/weather-app/android/`.
 
 It deliberately uses a **temporary test keystore**. Do not use production
 signing material for a reproducibility check, and never commit a keystore or
 `keystore.properties`.
+
+**V2.5 status:** this document is a historical V2.1-era audit, not evidence for
+the V2.5 close-out/remediation commits. No two-build byte-identity
+demonstration has been performed for the V2.5 head; the V2.5 AAR, native
+libraries and asset hashes are pinned and verified separately.
 
 ## What is and is not reproducible
 
@@ -33,7 +38,8 @@ Therefore:
 > Commit `61e0d1f` adds an app-level `abiFilters "arm64-v8a"`. A final candidate
 > must contain **arm64-v8a only**; the four-ABI observations in section 7.3 are
 > the historical finding that led to that fix. The commit hashes in the example
-> commands identify the audited build; always build the current V2 head.
+> commands intentionally identify the historical audited build; do not treat this
+> guide as evidence for the current V2.5 head.
 
 ## 1. Clean-machine prerequisites
 
@@ -223,7 +229,7 @@ The four Parakeet files are fetched by
 
 | Input | Value |
 |---|---|
-| Primary source | Daymark-controlled immutable release asset at `https://github.com/Sami-Gor/daymark/releases/download/parakeet-tdt-0.6b-v3-int8-v1/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2`. This URL is a placeholder: the release asset must be published (as an immutable release) before the model job can go green. |
+| Primary source | Daymark-controlled immutable release asset at `https://github.com/Sami-Gor/daymark/releases/download/parakeet-tdt-0.6b-v3-int8-v1/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2` (tag `parakeet-tdt-0.6b-v3-int8-v1`, published 2026-11-20; GitHub reports the release immutable). Its GitHub asset digest `sha256:5793d0fd397c5778d2cf2126994d58e9d56b1be7c04d13c7a15bb1b4eafb16bf` matches the pinned archive SHA-256; `fetch-parakeet-assets.sh` verifies that digest and the per-file pins. |
 | Mirror override | `PARAKEET_ARCHIVE_URL` — approved mirrors or CI caches only. The pins below always win, so the override can only ever provide the pinned bytes. |
 | Archive SHA-256 | `5793d0fd397c5778d2cf2126994d58e9d56b1be7c04d13c7a15bb1b4eafb16bf` |
 | Per-file pins | The four Parakeet values in the manifest table above. |

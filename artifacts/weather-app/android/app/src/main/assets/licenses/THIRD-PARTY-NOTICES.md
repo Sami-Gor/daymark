@@ -156,7 +156,7 @@ French and Spanish narration is production-supported in V2.5:
 - `fetch-kokoro-assets.sh` stages the shared model and all three verified voices
   (`bm_fable`, `ff_siwis`, `em_alex`) in the production asset path.
 - The release packaging inspection must confirm all three voices and
-  `assets/licenses/{THIRD-PARTY-NOTICES.md,Apache-2.0.txt,MULTILINGUAL-VOICE-NOTICE.txt}`.
+  `assets/licenses/{THIRD-PARTY-NOTICES.md,Apache-2.0.txt,GPL-3.0.txt,MULTILINGUAL-VOICE-NOTICE.txt}`.
 
 The `em_alex` licensing item is closed. The following packaging and third-party notice conditions remain relevant:
 
