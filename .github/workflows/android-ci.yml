@@ -82,6 +82,11 @@ jobs:
       - name: Verify Android web assets
         run: pnpm --filter @workspace/weather-app run verify:android-web-assets
 
+      # RemoteViews cannot inflate a plain android.view.View. Fail before
+      # Gradle packaging if any widget layout reintroduces one.
+      - name: Verify RemoteViews-compatible widget layouts
+        run: node artifacts/weather-app/scripts/verify-widget-remoteviews.mjs
+
       # The DaymarkVoice module compiles Parakeet speech recognition against
       # the sherpa-onnx runtime, which it consumes as a local
       # `files('libs/sherpa-onnx-*.aar')` dependency. The AAR is not committed,
