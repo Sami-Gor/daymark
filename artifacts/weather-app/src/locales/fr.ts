@@ -386,6 +386,19 @@ const fr: Record<TranslationKey, string> = {
   'ask.error.emptyTranscript': "Je vous ai entendu, mais je n'ai pas pu en extraire de mots. Touchez Demander à Daymark et réessayez.",
   'ask.error.decodeFailed': "La reconnaissance vocale a échoué sur cet appareil. Touchez Demander à Daymark et réessayez.",
   'ask.error.modelRejected': "Le modèle vocal de l'appareil n'a pas pu être utilisé pour cet enregistrement ; rien n'a été transcrit. Vous pouvez toujours utiliser Daymark sans la voix.",
+  'widgetIntro.title': 'Votre météo, d’un coup d’œil',
+  'widgetIntro.body': 'Consultez la météo, la qualité de l’air, l’indice UV et les heures de lever et de coucher du soleil depuis l’écran d’accueil.',
+  'widgetIntro.add': 'Ajouter le widget',
+  'widgetIntro.notNow': 'Pas maintenant',
+  'widgetIntro.notAdded': 'Le widget n’a pas été ajouté',
+  'widgetIntro.unsupported': 'Cet écran d’accueil ne peut pas ajouter le widget depuis l’application',
+  'widgetIntro.manual': 'Appuyez longuement sur l’écran d’accueil, ouvrez Widgets, puis choisissez Météo Daymark.',
+  'widgetIntro.topBar': 'Ajouter le widget d’écran d’accueil',
+  'widgetIntro.updated': 'Mis à jour',
+  'widgetIntro.justNow': 'à l’instant',
+  'widgetIntro.metricAir': 'Air',
+  'widgetIntro.metricUv': 'UV',
+  'widgetIntro.metricDew': 'Rosée',
 };
 
 export default fr;

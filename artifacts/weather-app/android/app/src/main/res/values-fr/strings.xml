@@ -19,8 +19,19 @@
     <string name="widget_footer">Daymark · Open-Meteo</string>
     <string name="widget_place_empty">Daymark</string>
     <string name="widget_status_missing">Ouvrez Daymark pour charger la météo</string>
-    <string name="widget_status_updated">Mis à jour à %1$s</string>
+    <string name="widget_status_updated">Mis à jour %1$s</string>
     <string name="widget_status_stale">Peut être obsolète · %1$s</string>
+    <string name="widget_age_now">à l’instant</string>
+    <plurals name="widget_age_minutes">
+        <item quantity="one">il y a %d min</item>
+        <item quantity="many">il y a %d min</item>
+        <item quantity="other">il y a %d min</item>
+    </plurals>
+    <plurals name="widget_age_hours">
+        <item quantity="one">il y a %d h</item>
+        <item quantity="many">il y a %d h</item>
+        <item quantity="other">il y a %d h</item>
+    </plurals>
     <string name="widget_stat_temperature">Température</string>
     <string name="widget_stat_feels_like">Ressenti</string>
     <string name="widget_stat_humidity">Humidité</string>
@@ -33,4 +44,32 @@
     <string name="widget_stat_pressure">Pression</string>
     <string name="widget_stat_visibility">Visibilité</string>
     <string name="widget_stat_sun">Lever/coucher</string>
+    <string name="widget_stat_dew">Point de rosée</string>
+    <string name="widget_updated_label">Mis à jour</string>
+    <string name="widget_metric_air">Air</string>
+    <string name="widget_metric_uv">UV</string>
+    <string name="widget_metric_dew">Rosée</string>
+    <string name="widget_hourly_now">Maintenant</string>
+    <string name="widget_logo_description">Daymark</string>
+    <string name="widget_metric_missing">%1$s —</string>
+    <string name="widget_metric_air_value">%1$s %2$s ·</string>
+    <string name="widget_metric_uv_value">%1$s %2$s · %3$s</string>
+    <string name="widget_aqi_good">Bon</string>
+    <string name="widget_aqi_moderate">Modéré</string>
+    <string name="widget_aqi_sensitive">Groupes sensibles</string>
+    <string name="widget_aqi_unhealthy">Mauvais</string>
+    <string name="widget_aqi_very_unhealthy">Très mauvais</string>
+    <string name="widget_aqi_hazardous">Dangereux</string>
+    <string name="widget_aqi_unavailable">Indisponible</string>
+    <string name="widget_uv_low">Faible</string>
+    <string name="widget_uv_moderate">Modéré</string>
+    <string name="widget_uv_high">Élevé</string>
+    <string name="widget_uv_very_high">Très élevé</string>
+    <string name="widget_uv_extreme">Extrême</string>
+    <string name="widget_uv_unavailable">Indisponible</string>
+    <string name="widget_cd_air">Qualité de l’air</string>
+    <string name="widget_cd_uv">UV</string>
+    <string name="widget_cd_dew">Point de rosée</string>
+    <string name="widget_cd_sunrise">Lever du soleil</string>
+    <string name="widget_cd_sunset">Coucher du soleil</string>
 </resources>

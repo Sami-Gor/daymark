@@ -156,7 +156,10 @@ export default function Privacy() {
       <p>
         Daymark stores the language code in local storage under <code>daymark.locale</code>. It also
         remembers your temperature-unit choice (<code>C</code> or <code>F</code>) under
-        <code>daymark.unit</code>. The Android app also stores one private app-state value in
+        <code>daymark.unit</code>. On Android it also remembers whether the home-screen widget
+        introduction was dismissed or completed, under <code>daymark.widgetIntro</code>
+        (<code>dismissed</code> or <code>added</code>). That flag stays on the device and is not sent
+        anywhere. The Android app also stores one private app-state value in
         SharedPreferences named <code>daymark.permissions</code>: the boolean
         <code>microphone-requested</code>, used only to avoid repeatedly prompting for microphone
         permission after it has already been requested or denied. These are display and app-state

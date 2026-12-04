@@ -156,7 +156,10 @@ export default function PrivacyEs() {
       <p>
         Daymark guarda el código de idioma en el almacenamiento local con <code>daymark.locale</code>.
         También recuerda tu unidad de temperatura preferida (<code>C</code> o <code>F</code>) con
-        <code>daymark.unit</code>. La app de Android también guarda un valor privado de estado en SharedPreferences con
+        <code>daymark.unit</code>. En Android también recuerda si se descartó o se completó la
+        introducción del widget de la pantalla de inicio, con <code>daymark.widgetIntro</code>
+        (<code>dismissed</code> o <code>added</code>). Ese valor permanece en el dispositivo y no se
+        envía. La app de Android también guarda un valor privado de estado en SharedPreferences con
         <code>daymark.permissions</code>: el booleano <code>microphone-requested</code>, usado solo para
         evitar repetir una solicitud de permiso de micrófono después de haberla solicitado o de que
         se haya denegado. Son preferencias de visualización y de estado de la app. Ninguno de esos
