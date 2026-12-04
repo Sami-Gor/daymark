@@ -55,9 +55,14 @@ public final class KokoroLocalTtsEngine implements LocalTtsEngine {
             "fbae9257e1e05ffc727e951ef9b9c98418e6d79f1c9b6b13bd59f5c9028a1478";
     private static final long VOICE_BYTES = 522_240L;
 
-    static {
-        System.loadLibrary("kokoro_jni");
-    }
+    /**
+     * Process-wide result of the first voice-triggered load. The library is not
+     * loaded from a static initialiser: a missing libkokoro_jni.so must not take
+     * down app startup. Null failure and false loaded means voice has not been
+     * requested yet.
+     */
+    private static boolean kokoroLibraryLoaded;
+    private static String kokoroLibraryFailure;
 
     private final Context appContext;
     private final HandlerThread workerThread;
@@ -104,6 +109,36 @@ public final class KokoroLocalTtsEngine implements LocalTtsEngine {
         this.main = new Handler(Looper.getMainLooper());
     }
 
+    /**
+     * Loads {@code libkokoro_jni.so} on the first voice initialization.
+     *
+     * @return null when the library is ready; otherwise a stable reason and
+     *         voice stays unavailable. A missing library does not throw.
+     */
+    static synchronized String ensureKokoroLibrary() {
+        if (kokoroLibraryLoaded) {
+            return null;
+        }
+        if (kokoroLibraryFailure != null) {
+            return kokoroLibraryFailure;
+        }
+        try {
+            System.loadLibrary("kokoro_jni");
+            kokoroLibraryLoaded = true;
+            return null;
+        } catch (UnsatisfiedLinkError | SecurityException failure) {
+            kokoroLibraryFailure = "kokoro_jni unavailable";
+            return kokoroLibraryFailure;
+        } catch (Throwable failure) {
+            kokoroLibraryFailure = "kokoro_jni unavailable";
+            return kokoroLibraryFailure;
+        }
+    }
+
+    static synchronized boolean isKokoroLibraryLoaded() {
+        return kokoroLibraryLoaded;
+    }
+
     @Override
     public void initialize(final Listener newListener) {
         this.listener = newListener;
@@ -112,6 +147,13 @@ public final class KokoroLocalTtsEngine implements LocalTtsEngine {
             @Override
             public void run() {
                 try {
+                    String loadFailure = ensureKokoroLibrary();
+                    if (loadFailure != null) {
+                        Log.e(TAG, "initialize: " + loadFailure);
+                        notifyError("Initialization failed: " + loadFailure);
+                        setState(State.ERROR);
+                        return;
+                    }
                     File legacyVoice = new File(new File(appContext.getFilesDir(), "kokoro"), LEGACY_VOICE_FILE);
                     if (legacyVoice.exists() && legacyVoice.delete()) {
                         Log.i(TAG, "initialize: removed legacy " + LEGACY_VOICE_FILE);
@@ -230,6 +272,9 @@ public final class KokoroLocalTtsEngine implements LocalTtsEngine {
         worker.post(new Runnable() {
             @Override
             public void run() {
+                if (!isKokoroLibraryLoaded()) {
+                    return;
+                }
                 try {
                     nativeRelease();
                 } catch (Throwable failure) {
