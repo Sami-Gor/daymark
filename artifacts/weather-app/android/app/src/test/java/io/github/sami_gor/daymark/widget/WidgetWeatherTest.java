@@ -40,6 +40,24 @@ public class WidgetWeatherTest {
         assertEquals(11.2, loaded.temperatureC, 0.001);
         assertEquals(1, loaded.hourly.size());
         assertEquals(40.0, loaded.hourly.get(0).precipitationProbability, 0.001);
+        assertNull(loaded.dewPointC);
+        assertNull(loaded.isDay);
+    }
+
+    @Test
+    public void readsNewFieldsAndStillAcceptsAnOlderSnapshot() {
+        WidgetWeather loaded = WidgetWeather.fromJson(
+                "{\"placeName\":\"Paris\",\"dewPointC\":11.2,\"isDay\":0,\"country\":\"France\",\"countryCode\":\"FR\","
+                        + "\"hourly\":[{\"time\":\"2026-10-22T07:00\",\"weatherCode\":61,\"now\":true}]}");
+        assertEquals(11.2, loaded.dewPointC, 0.001);
+        assertEquals(Boolean.FALSE, loaded.isDay);
+        assertEquals(Integer.valueOf(61), loaded.hourly.get(0).weatherCode);
+        assertTrue(loaded.hourly.get(0).now);
+        WidgetWeather older = WidgetWeather.fromJson("{\"placeName\":\"Paris\",\"temperatureC\":9}");
+        assertNull(older.dewPointC);
+        assertNull(older.isDay);
+        assertNull(older.country);
+        assertTrue(older.hourly.isEmpty());
     }
 
     @Test
@@ -49,6 +67,20 @@ public class WidgetWeatherTest {
                 "{\"hourly\":[{\"time\":\"2026-10-22T07:00\",\"longitude\":2.35}]}"));
         assertNull(WidgetWeather.fromJsonObject(new JSONObject("{\"placeName\":\"Paris\",\"lat\":1}")));
         assertTrue(WidgetWeather.containsForbiddenKey(new JSONObject("{\"Lng\":2}")));
+    }
+
+    @Test
+    public void invalidFetchedAtBecomesMissingAndAFutureValueIsKept() {
+        assertEquals(0L, WidgetWeather.fromJson("{\"placeName\":\"Paris\"}").fetchedAt);
+        assertEquals(0L, WidgetWeather.fromJson("{\"fetchedAt\":null,\"placeName\":\"Paris\"}").fetchedAt);
+        assertEquals(0L, WidgetWeather.fromJson("{\"fetchedAt\":\"yesterday\"}").fetchedAt);
+        assertEquals(0L, WidgetWeather.fromJson("{\"fetchedAt\":-20}").fetchedAt);
+        long future = 9_000_000_000_000L;
+        WidgetWeather loaded = WidgetWeather.fromJson("{\"fetchedAt\":9000000000000,\"placeName\":\"Paris\"}");
+        assertEquals(future, loaded.fetchedAt);
+        loaded.unit = WidgetPreferences.UNIT_FAHRENHEIT;
+        loaded.placeName = "Lyon";
+        assertEquals(future, loaded.fetchedAt);
     }
 
     @Test

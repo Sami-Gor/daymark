@@ -16,6 +16,7 @@ import io.github.sami_gor.daymark.R;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Resizable, per-instance home-screen weather widget.
@@ -121,15 +122,28 @@ public final class WeatherWidgetProvider extends AppWidgetProvider {
         Bundle options = manager.getAppWidgetOptions(appWidgetId);
         int width = options == null ? 0 : options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0);
         int height = options == null ? 0 : options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0);
+        float fontScale = 1f;
+        if (context.getResources() != null && context.getResources().getConfiguration() != null) {
+            fontScale = context.getResources().getConfiguration().fontScale;
+        }
+        if (WidgetGlance.usesGlance(selected)) {
+            bindGlance(context, manager, appWidgetId, weather, selected, width, height, fontScale);
+            return;
+        }
         int capacity = capacity(width, height);
         boolean compact = capacity == 2;
         boolean narrow = width > 0 && width < 300;
+        long now = System.currentTimeMillis();
+        boolean ownLine = statusOnOwnLine(weather, narrow, now);
 
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_weather);
         int padding = compact ? 8 : 14;
-        views.setViewPadding(R.id.widget_root, dp(padding), dp(padding), dp(padding), dp(padding));
+        // The stale/missing line wraps under the place name on a narrow widget.
+        // Keep a little less vertical padding there so the stat row still fits.
+        int paddingVertical = compact && ownLine ? 4 : padding;
+        views.setViewPadding(R.id.widget_root, dp(padding), dp(paddingVertical), dp(padding), dp(paddingVertical));
         views.setTextViewTextSize(R.id.widget_temp, TypedValue.COMPLEX_UNIT_SP, compact ? 30 : 38);
-        bindStatus(context, views, weather, compact, narrow);
+        bindStatus(context, views, weather, compact || narrow, ownLine, now);
         views.setTextViewText(R.id.widget_footer, context.getString(R.string.widget_footer));
         views.setViewVisibility(R.id.widget_footer,
                 compact || narrow || (height > 0 && height < 300) ? View.GONE : View.VISIBLE);
@@ -145,9 +159,10 @@ public final class WeatherWidgetProvider extends AppWidgetProvider {
         }
 
         String unit = weather.unit;
-        String placeName = weather.placeName == null || weather.placeName.isEmpty()
+        String formattedPlace = WidgetFormatter.placeLabel(weather.placeName, weather.country, weather.countryCode);
+        String placeName = formattedPlace.isEmpty()
                 ? context.getString(R.string.widget_place_empty)
-                : weather.placeName;
+                : formattedPlace;
         views.setTextViewText(R.id.widget_place, placeName);
         views.setViewVisibility(R.id.widget_stats, View.VISIBLE);
 
@@ -208,23 +223,72 @@ public final class WeatherWidgetProvider extends AppWidgetProvider {
         manager.updateAppWidget(appWidgetId, views);
     }
 
-    private static void bindStatus(
-            Context context, RemoteViews views, WidgetWeather weather, boolean compact, boolean narrow) {
+    /**
+     * Narrow widgets put a long stale or missing sentence on its own line so
+     * the age at the end is not clipped off the place-name row. A fresh
+     * forecast keeps the previous rule and hides that sentence when narrow.
+     */
+    static boolean statusOnOwnLine(WidgetWeather weather, boolean narrow, long now) {
+        if (!narrow) {
+            return false;
+        }
         if (weather == null || weather.fetchedAt <= 0L) {
-            views.setTextViewText(R.id.widget_updated, context.getString(R.string.widget_status_missing));
-            views.setViewVisibility(R.id.widget_updated, View.VISIBLE);
+            return true;
+        }
+        return WidgetFormatter.freshness(weather.fetchedAt, now) == WidgetFormatter.Freshness.STALE;
+    }
+
+    private static void bindStatus(
+            Context context, RemoteViews views, WidgetWeather weather,
+            boolean hideFresh, boolean ownLine, long now) {
+        if (weather == null || weather.fetchedAt <= 0L) {
+            showStatus(views, context.getString(R.string.widget_status_missing), ownLine);
             return;
         }
-        String time = WidgetFormatter.clockTime(weather.fetchedAt);
-        WidgetFormatter.Freshness freshness =
-                WidgetFormatter.freshness(weather.fetchedAt, System.currentTimeMillis());
-        if (freshness == WidgetFormatter.Freshness.STALE) {
-            views.setTextViewText(R.id.widget_updated, context.getString(R.string.widget_status_stale, time));
-            views.setViewVisibility(R.id.widget_updated, View.VISIBLE);
+        WidgetFormatter.RelativeAge age = WidgetFormatter.relativeAge(weather.fetchedAt, now);
+        if (age.unit == WidgetFormatter.RelativeAge.Unit.MISSING) {
+            showStatus(views, context.getString(R.string.widget_status_missing), ownLine);
             return;
         }
-        views.setTextViewText(R.id.widget_updated, context.getString(R.string.widget_status_updated, time));
-        views.setViewVisibility(R.id.widget_updated, compact || narrow ? View.GONE : View.VISIBLE);
+        String phrase = agePhrase(context, age);
+        if (WidgetFormatter.freshness(weather.fetchedAt, now) == WidgetFormatter.Freshness.STALE) {
+            showStatus(views, context.getString(R.string.widget_status_stale, phrase), ownLine);
+            return;
+        }
+        if (hideFresh) {
+            views.setViewVisibility(R.id.widget_updated, View.GONE);
+            views.setViewVisibility(R.id.widget_status, View.GONE);
+            return;
+        }
+        showStatus(views, context.getString(R.string.widget_status_updated, phrase), false);
+    }
+
+    private static void showStatus(RemoteViews views, String text, boolean ownLine) {
+        if (ownLine) {
+            views.setViewVisibility(R.id.widget_updated, View.GONE);
+            views.setTextViewText(R.id.widget_status, text);
+            views.setViewVisibility(R.id.widget_status, View.VISIBLE);
+            return;
+        }
+        views.setTextViewText(R.id.widget_updated, text);
+        views.setViewVisibility(R.id.widget_updated, View.VISIBLE);
+        views.setViewVisibility(R.id.widget_status, View.GONE);
+    }
+
+    private static String agePhrase(Context context, WidgetFormatter.RelativeAge age) {
+        switch (age.unit) {
+            case MINUTES:
+                return context.getResources().getQuantityString(
+                        R.plurals.widget_age_minutes, age.quantity, age.quantity);
+            case HOURS:
+                return context.getResources().getQuantityString(
+                        R.plurals.widget_age_hours, age.quantity, age.quantity);
+            case FUTURE:
+            case NOW:
+            case MISSING:
+            default:
+                return context.getString(R.string.widget_age_now);
+        }
     }
 
     private static void bindLaunch(Context context, RemoteViews views, int appWidgetId) {
@@ -277,8 +341,232 @@ public final class WeatherWidgetProvider extends AppWidgetProvider {
                 return WidgetFormatter.visibility(weather.visibilityKm);
             case SUN:
                 return WidgetFormatter.sun(weather.sunrise, weather.sunset);
+            case DEW_POINT:
+                return WidgetFormatter.temperature(weather.dewPointC, unit);
             default:
                 return "—";
         }
+    }
+
+    private static void bindGlance(Context context, AppWidgetManager manager, int appWidgetId,
+            WidgetWeather weather, List<WidgetStat> selected, int width, int height, float fontScale) {
+        WidgetGlance.Presentation presentation = WidgetGlance.present(width, height, fontScale);
+        int layout = presentation.sideBySide ? R.layout.widget_weather_glance : R.layout.widget_weather_glance_stacked;
+        RemoteViews views = new RemoteViews(context.getPackageName(), layout);
+        int padding = presentation.compact() ? 12 : 16;
+        views.setViewPadding(R.id.widget_root, dp(padding), dp(padding), dp(padding), dp(padding));
+        boolean narrow = width > 0 && width < 300;
+        long nowMs = System.currentTimeMillis();
+        Locale locale = Locale.getDefault();
+        String statusText = bindGlanceStatus(context, views, weather, presentation.compact(), narrow, nowMs);
+        boolean hasWeather = weather != null;
+        boolean showTemp = hasWeather && selected.contains(WidgetStat.TEMPERATURE);
+        boolean showAir = hasWeather && presentation.showAir && selected.contains(WidgetStat.AIR_QUALITY);
+        boolean showUv = hasWeather && presentation.showUv && selected.contains(WidgetStat.UV_INDEX);
+        boolean showDew = hasWeather && presentation.showDew && selected.contains(WidgetStat.DEW_POINT);
+        boolean showSun = hasWeather && selected.contains(WidgetStat.SUN);
+        boolean showSunrise = showSun && presentation.showSunrise;
+        boolean showSunset = showSun && presentation.showSunset;
+        boolean showHourly = hasWeather && presentation.showHourly && selected.contains(WidgetStat.HOURLY) && !weather.hourly.isEmpty();
+        boolean showMetrics = showAir || showUv || showDew || showSunrise || showSunset;
+        views.setViewVisibility(R.id.widget_body, hasWeather ? View.VISIBLE : View.GONE);
+        views.setTextViewTextSize(R.id.widget_temp, TypedValue.COMPLEX_UNIT_SP, presentation.compact() ? 32 : 40);
+        views.setViewVisibility(R.id.widget_condition_icon, showTemp ? View.VISIBLE : View.GONE);
+        views.setViewVisibility(R.id.widget_temp, showTemp ? View.VISIBLE : View.GONE);
+        if (showTemp) {
+            views.setImageViewResource(R.id.widget_condition_icon, conditionDrawable(WidgetGlance.conditionIcon(weather.weatherCode, weather.isDay)));
+            views.setTextViewText(R.id.widget_temp, WidgetFormatter.temperatureWithUnit(weather.temperatureC, weather.unit, locale));
+        }
+        String place = hasWeather ? WidgetFormatter.placeLabel(weather.placeName, weather.country, weather.countryCode) : "";
+        if (place.isEmpty() && hasWeather) place = context.getString(R.string.widget_place_empty);
+        views.setTextViewText(R.id.widget_place, place);
+        views.setViewVisibility(R.id.widget_pin, hasWeather ? View.VISIBLE : View.GONE);
+        views.setViewVisibility(R.id.widget_place, hasWeather ? View.VISIBLE : View.GONE);
+        views.setViewVisibility(R.id.widget_divider_vertical, showMetrics && presentation.sideBySide ? View.VISIBLE : View.GONE);
+        views.setViewVisibility(R.id.widget_metrics, showMetrics ? View.VISIBLE : View.GONE);
+        String airSpoken = bindAir(context, views, weather, showAir);
+        String uvSpoken = bindUv(context, views, weather, showUv, locale);
+        String dewSpoken = bindDew(context, views, weather, showDew, locale);
+        String riseSpoken = bindClockRow(context, views, R.id.widget_row_sunrise, R.id.widget_sunrise_text, weather == null ? null : weather.sunrise, showSunrise, R.string.widget_cd_sunrise);
+        String setSpoken = bindClockRow(context, views, R.id.widget_row_sunset, R.id.widget_sunset_text, weather == null ? null : weather.sunset, showSunset, R.string.widget_cd_sunset);
+        bindGlanceHourly(context, views, weather, showHourly);
+        StringBuilder summary = new StringBuilder();
+        appendSummary(summary, context.getString(R.string.widget_logo_description));
+        if (hasWeather) {
+            appendSummary(summary, place);
+            if (showTemp) appendSummary(summary, WidgetFormatter.temperatureWithUnit(weather.temperatureC, weather.unit, locale));
+        }
+        appendSummary(summary, statusText);
+        appendSummary(summary, airSpoken);
+        appendSummary(summary, uvSpoken);
+        appendSummary(summary, dewSpoken);
+        appendSummary(summary, riseSpoken);
+        appendSummary(summary, setSpoken);
+        views.setContentDescription(R.id.widget_root, summary.toString());
+        bindLaunch(context, views, appWidgetId);
+        manager.updateAppWidget(appWidgetId, views);
+    }
+
+    private static String bindGlanceStatus(Context context, RemoteViews views, WidgetWeather weather, boolean compact, boolean narrow, long nowMs) {
+        WidgetFormatter.Freshness freshness = weather == null ? WidgetFormatter.Freshness.MISSING : WidgetFormatter.freshness(weather.fetchedAt, nowMs);
+        boolean fresh = freshness == WidgetFormatter.Freshness.FRESH;
+        String phrase = weather == null ? context.getString(R.string.widget_age_now) : agePhrase(context, WidgetFormatter.relativeAge(weather.fetchedAt, nowMs));
+        String full = !fresh
+                ? (freshness == WidgetFormatter.Freshness.STALE ? context.getString(R.string.widget_status_stale, phrase) : context.getString(R.string.widget_status_missing))
+                : context.getString(R.string.widget_status_updated, phrase);
+        views.setViewVisibility(R.id.widget_fresh_dot, fresh && !compact ? View.VISIBLE : View.GONE);
+        if (!fresh) {
+            views.setViewVisibility(R.id.widget_age_chip, View.GONE);
+            if (narrow) {
+                views.setViewVisibility(R.id.widget_updated_label, View.GONE);
+                views.setTextViewText(R.id.widget_status, full);
+                views.setViewVisibility(R.id.widget_status, View.VISIBLE);
+            } else {
+                views.setViewVisibility(R.id.widget_status, View.GONE);
+                views.setTextViewText(R.id.widget_updated_label, full);
+                views.setViewVisibility(R.id.widget_updated_label, View.VISIBLE);
+            }
+            return full;
+        }
+        views.setViewVisibility(R.id.widget_status, View.GONE);
+        if (compact) {
+            views.setViewVisibility(R.id.widget_updated_label, View.GONE);
+            views.setViewVisibility(R.id.widget_age_chip, View.GONE);
+            return full;
+        }
+        views.setTextViewText(R.id.widget_updated_label, context.getString(R.string.widget_updated_label));
+        views.setViewVisibility(R.id.widget_updated_label, View.VISIBLE);
+        views.setTextViewText(R.id.widget_age_chip, phrase);
+        views.setViewVisibility(R.id.widget_age_chip, View.VISIBLE);
+        return full;
+    }
+
+    private static String bindAir(Context context, RemoteViews views, WidgetWeather weather, boolean show) {
+        views.setViewVisibility(R.id.widget_row_air, show ? View.VISIBLE : View.GONE);
+        if (!show) return "";
+        String label = context.getString(R.string.widget_metric_air);
+        WidgetGlance.AqiBand band = WidgetGlance.aqiBand(weather.aqi);
+        if (band == WidgetGlance.AqiBand.UNAVAILABLE) {
+            views.setTextViewText(R.id.widget_air_text, context.getString(R.string.widget_metric_missing, label));
+            views.setViewVisibility(R.id.widget_air_badge, View.GONE);
+            return context.getString(R.string.widget_cd_air) + ": —";
+        }
+        String index = WidgetFormatter.aqiIndex(weather.aqi);
+        views.setTextViewText(R.id.widget_air_text, context.getString(R.string.widget_metric_air_value, label, index));
+        views.setTextViewText(R.id.widget_air_badge, aqiLabel(context, band));
+        views.setInt(R.id.widget_air_badge, "setBackgroundResource", badgeDrawable(band));
+        views.setViewVisibility(R.id.widget_air_badge, View.VISIBLE);
+        return context.getString(R.string.widget_cd_air) + ": " + index + " " + aqiLabel(context, band);
+    }
+
+    private static String bindUv(Context context, RemoteViews views, WidgetWeather weather, boolean show, Locale locale) {
+        views.setViewVisibility(R.id.widget_row_uv, show ? View.VISIBLE : View.GONE);
+        if (!show) return "";
+        String label = context.getString(R.string.widget_metric_uv);
+        WidgetGlance.UvBand band = WidgetGlance.uvBand(weather.uvIndex);
+        if (band == WidgetGlance.UvBand.UNAVAILABLE) {
+            views.setTextViewText(R.id.widget_uv_text, context.getString(R.string.widget_metric_missing, label));
+            return context.getString(R.string.widget_cd_uv) + ": —";
+        }
+        String number = WidgetFormatter.uvGlance(weather.uvIndex, locale);
+        String category = uvLabel(context, band);
+        views.setTextViewText(R.id.widget_uv_text, context.getString(R.string.widget_metric_uv_value, label, number, category));
+        return context.getString(R.string.widget_cd_uv) + ": " + number + " " + category;
+    }
+
+    private static String bindDew(Context context, RemoteViews views, WidgetWeather weather, boolean show, Locale locale) {
+        views.setViewVisibility(R.id.widget_row_dew, show ? View.VISIBLE : View.GONE);
+        if (!show) return "";
+        String label = context.getString(R.string.widget_metric_dew);
+        String value = WidgetFormatter.temperatureWithUnit(weather.dewPointC, weather.unit, locale);
+        if ("—".equals(value)) {
+            views.setTextViewText(R.id.widget_dew_text, context.getString(R.string.widget_metric_missing, label));
+            return context.getString(R.string.widget_cd_dew) + ": —";
+        }
+        views.setTextViewText(R.id.widget_dew_text, label + " " + value);
+        return context.getString(R.string.widget_cd_dew) + ": " + value;
+    }
+
+    private static String bindClockRow(Context context, RemoteViews views, int rowId, int textId, String raw, boolean show, int nameRes) {
+        views.setViewVisibility(rowId, show ? View.VISIBLE : View.GONE);
+        if (!show) return "";
+        String clock = WidgetFormatter.hourlyTime(raw);
+        views.setTextViewText(textId, clock);
+        return context.getString(nameRes) + ": " + clock;
+    }
+
+    private static void bindGlanceHourly(Context context, RemoteViews views, WidgetWeather weather, boolean show) {
+        views.setViewVisibility(R.id.widget_hours_divider, show ? View.VISIBLE : View.GONE);
+        views.setViewVisibility(R.id.widget_hourly, show ? View.VISIBLE : View.GONE);
+        if (!show || weather == null) return;
+        int[] hours = {R.id.widget_hour_0, R.id.widget_hour_1, R.id.widget_hour_2, R.id.widget_hour_3};
+        int[] icons = {R.id.widget_hourly_0_icon, R.id.widget_hourly_1_icon, R.id.widget_hourly_2_icon, R.id.widget_hourly_3_icon};
+        int count = Math.min(4, weather.hourly.size());
+        for (int index = 0; index < 4; index++) {
+            boolean visible = index < count;
+            views.setViewVisibility(hours[index], visible ? View.VISIBLE : View.GONE);
+            if (!visible) continue;
+            WidgetWeather.Hourly hour = weather.hourly.get(index);
+            views.setTextViewText(HOURLY_TIME_IDS[index], hour.now ? context.getString(R.string.widget_hourly_now) : WidgetFormatter.hourlyTime(hour.time));
+            views.setImageViewResource(icons[index], conditionDrawable(WidgetGlance.conditionIcon(hour.weatherCode, null)));
+            views.setTextViewText(HOURLY_TEMP_IDS[index], WidgetFormatter.temperature(hour.temperatureC, weather.unit));
+        }
+    }
+
+    private static int conditionDrawable(WidgetGlance.ConditionIcon icon) {
+        switch (icon) {
+            case CLEAR: return R.drawable.widget_ic_clear;
+            case CLOUD_SUN: return R.drawable.widget_ic_cloud_sun;
+            case FOG: return R.drawable.widget_ic_fog;
+            case RAIN: return R.drawable.widget_ic_rain;
+            case SNOW: return R.drawable.widget_ic_snow;
+            case THUNDER: return R.drawable.widget_ic_thunder;
+            case MOON: return R.drawable.widget_ic_moon;
+            case CLOUD:
+            default: return R.drawable.widget_ic_cloud;
+        }
+    }
+
+    private static int badgeDrawable(WidgetGlance.AqiBand band) {
+        switch (band) {
+            case MODERATE: return R.drawable.widget_badge_moderate;
+            case SENSITIVE: return R.drawable.widget_badge_sensitive;
+            case UNHEALTHY: return R.drawable.widget_badge_unhealthy;
+            case VERY_UNHEALTHY: return R.drawable.widget_badge_very_unhealthy;
+            case HAZARDOUS: return R.drawable.widget_badge_hazardous;
+            case GOOD:
+            default: return R.drawable.widget_badge_good;
+        }
+    }
+
+    private static String aqiLabel(Context context, WidgetGlance.AqiBand band) {
+        switch (band) {
+            case MODERATE: return context.getString(R.string.widget_aqi_moderate);
+            case SENSITIVE: return context.getString(R.string.widget_aqi_sensitive);
+            case UNHEALTHY: return context.getString(R.string.widget_aqi_unhealthy);
+            case VERY_UNHEALTHY: return context.getString(R.string.widget_aqi_very_unhealthy);
+            case HAZARDOUS: return context.getString(R.string.widget_aqi_hazardous);
+            case UNAVAILABLE: return context.getString(R.string.widget_aqi_unavailable);
+            case GOOD:
+            default: return context.getString(R.string.widget_aqi_good);
+        }
+    }
+
+    private static String uvLabel(Context context, WidgetGlance.UvBand band) {
+        switch (band) {
+            case MODERATE: return context.getString(R.string.widget_uv_moderate);
+            case HIGH: return context.getString(R.string.widget_uv_high);
+            case VERY_HIGH: return context.getString(R.string.widget_uv_very_high);
+            case EXTREME: return context.getString(R.string.widget_uv_extreme);
+            case UNAVAILABLE: return context.getString(R.string.widget_uv_unavailable);
+            case LOW:
+            default: return context.getString(R.string.widget_uv_low);
+        }
+    }
+
+    private static void appendSummary(StringBuilder summary, String part) {
+        if (part == null || part.isEmpty()) return;
+        if (summary.length() > 0) summary.append(". ");
+        summary.append(part);
     }
 }

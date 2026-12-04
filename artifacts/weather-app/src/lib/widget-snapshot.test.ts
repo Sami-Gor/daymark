@@ -2,7 +2,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { buildWidgetSnapshot, widgetHourIndex } from './widget-snapshot';
+import { buildWidgetSnapshot, widgetHourIndex, widgetPlaceLabel } from './widget-snapshot';
 import type { WeatherPayload } from './weather';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -112,6 +112,49 @@ describe('widget snapshot', () => {
     expect(snapshot.aqiLabel).toBeNull();
     expect(snapshot.hourly).toEqual([]);
     expect(snapshot.condition).toBe('Variable');
+    expect(snapshot.dewPointC).toBeNull();
+    expect(snapshot.isDay).toBeNull();
+  });
+
+  it('copies provider dew point without deriving it', () => {
+    const snapshot = buildWidgetSnapshot({
+      weather: { current: { dew_point_2m: 11.4, temperature_2m: 20, relative_humidity_2m: 10, is_day: 1 } },
+      placeName: 'Paris',
+      unit: 'celsius',
+      locale: 'en',
+      fetchedAt: 10,
+    });
+    expect(snapshot.dewPointC).toBe(11.4);
+    expect(snapshot.isDay).toBe(true);
+    const source = readFileSync(path.join(projectRoot, 'src/lib/widget-snapshot.ts'), 'utf8');
+    expect(source).not.toMatch(/calculateDewPoint|17\.62/);
+  });
+
+  it('copies hourly codes for the current hour and the following hours', () => {
+    const snapshot = buildWidgetSnapshot({
+      weather: {
+        current: { time: '2026-11-28T12:30', weather_code: 2, is_day: 0 },
+        hourly: {
+          time: ['2026-11-28T11:00', '2026-11-28T12:00', '2026-11-28T13:00'],
+          temperature_2m: [8, 9, 10],
+          weather_code: [3, 2, 61],
+          precipitation_probability: [1, 2, 3],
+        },
+      },
+      placeName: 'Lyon',
+      country: 'France',
+      countryCode: 'FR',
+      unit: 'celsius',
+      locale: 'fr',
+      fetchedAt: 10,
+    });
+    expect(snapshot.hourly.map((hour) => hour.weatherCode)).toEqual([2, 61]);
+    expect(snapshot.hourly.map((hour) => hour.now)).toEqual([true, false]);
+    expect(snapshot.isDay).toBe(false);
+    expect(widgetPlaceLabel(snapshot.placeName, snapshot.country, snapshot.countryCode)).toBe('Lyon, France');
+    expect(widgetPlaceLabel('London', 'United Kingdom', null)).toBe('London, UK');
+    expect(widgetPlaceLabel('Madrid', null, null)).toBe('Madrid');
+    expect(JSON.stringify(snapshot)).not.toMatch(/latitude|longitude/);
   });
 });
 
@@ -122,6 +165,7 @@ describe('widget privacy boundary', () => {
     'HttpURLConnection',
     'JobScheduler',
     'JobService',
+    'WorkManager',
     'LocationManager',
     'getLastKnownLocation',
     'ACCESS_BACKGROUND_LOCATION',
@@ -147,6 +191,13 @@ describe('widget privacy boundary', () => {
     expect(manifest).not.toContain('ACCESS_NETWORK_STATE');
     expect(manifest).not.toContain('RECEIVE_BOOT_COMPLETED');
     expect(manifest).not.toContain('ACCESS_BACKGROUND_LOCATION');
+  });
+
+  it('refreshes the widget timestamp only when a forecast loads', () => {
+    const source = readFileSync(path.join(projectRoot, 'src/hooks/use-widget-forecast-sync.ts'), 'utf8');
+    expect(source).toMatch(/setSavedAt\(Date\.now\(\)\)/);
+    expect(source).toMatch(/\}, \[weather\]\)/);
+    expect(source).not.toMatch(/setSavedAt\([^)]*(unit|locale|place)/);
   });
 
   it('pushes only the snapshot, with no web fetch or geolocation', () => {

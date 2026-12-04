@@ -10,6 +10,24 @@ import io.github.sami_gor.daymark.voice.ParakeetSpeechRecognitionPlugin;
 import io.github.sami_gor.daymark.widget.WidgetSyncPlugin;
 
 public class MainActivity extends BridgeActivity {
+    private boolean widgetPinResumed;
+
+    public boolean isResumedForWidgetPin() {
+        return widgetPinResumed && !isFinishing();
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        widgetPinResumed = true;
+        WidgetSyncPlugin.onHostResume(this);
+    }
+
+    @Override
+    public void onPause() {
+        widgetPinResumed = false;
+        super.onPause();
+    }
 
     @Override
     public void onRequestPermissionsResult(

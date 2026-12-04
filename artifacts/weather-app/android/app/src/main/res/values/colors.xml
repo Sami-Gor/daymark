@@ -4,4 +4,6 @@
     <color name="colorPrimary">#e7f2f7</color>
     <color name="colorPrimaryDark">#e7f2f7</color>
     <color name="colorAccent">#226c9b</color>
+    <color name="widget_surface">#082034</color>
+    <color name="widget_divider">#40FFFFFF</color>
 </resources>
