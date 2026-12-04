@@ -27,8 +27,9 @@ import io.github.sami_gor.daymark.tts.LocalTtsEngine;
  * Capacitor bridge for the validated on-device Kokoro engine.
  *
  * <p>The web layer only sees availability, status, speak/stop and isSpeaking.
- * Model paths, JNI details and the voice file stay native, and the engine is
- * initialized once per process, off the UI thread.
+ * Model paths, JNI details and the voice file stay native. The engine object
+ * is created at plugin load; libkokoro_jni.so is loaded on the first speak(),
+ * off the UI thread.
  *
  * <p>Every speak() promise settles exactly once with an explicit outcome
  * object: {@code completed} for playback that reached its natural end, and
@@ -55,6 +56,8 @@ public class DaymarkVoicePlugin extends Plugin implements LocalTtsEngine.Listene
     private String queuedText;
     private String queuedLang;
     private List<String> queuedSegments;
+    /** First speak() starts Kokoro. Plugin load must not. */
+    private boolean kokoroInitializationStarted;
 
     private final Runnable readyTimeout = () -> {
         if (pendingSpeak != null && state != LocalTtsEngine.State.READY && state != LocalTtsEngine.State.STOPPED) {
@@ -71,8 +74,9 @@ public class DaymarkVoicePlugin extends Plugin implements LocalTtsEngine.Listene
     public void load() {
         Context context = getContext();
         audioManager = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+        // Construction starts a worker thread only. libkokoro_jni.so is loaded
+        // on the first speak(), so a missing library cannot crash startup.
         engine = new KokoroLocalTtsEngine(context);
-        engine.initialize(this);
     }
 
     @PluginMethod
@@ -110,6 +114,12 @@ public class DaymarkVoicePlugin extends Plugin implements LocalTtsEngine.Listene
         // Replacing an in-flight utterance cancels it; it never counts as a
         // normal finish for the web layer's previous request.
         settlePendingSpeak(false);
+        synchronized (this) {
+            if (!kokoroInitializationStarted) {
+                kokoroInitializationStarted = true;
+                engine.initialize(this);
+            }
+        }
         if (state == LocalTtsEngine.State.UNINITIALIZED || state == LocalTtsEngine.State.LOADING) {
             // Wait for READY instead of racing initialization.
             queuedText = text;
