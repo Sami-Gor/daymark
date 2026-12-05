@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite --config vite.config.ts --host 0.0.0.0",
-    "build": "vite build --config vite.config.ts",
+    "build": "vite build --config vite.config.ts && node scripts/verify-webview-bundle-compat.mjs",
+    "verify:webview-compat": "node scripts/verify-webview-bundle-compat.mjs",
     "verify:android-web-assets": "node scripts/verify-android-web-assets.mjs",
     "sync:android-web": "pnpm run build && pnpm exec cap copy android && pnpm run verify:android-web-assets",
     "serve": "vite preview --config vite.config.ts --host 0.0.0.0",

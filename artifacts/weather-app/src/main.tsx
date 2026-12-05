@@ -1,3 +1,7 @@
+// Must stay first: this installs the Array.prototype.at shim before any
+// dependency module evaluates on a pre-Chrome-92 WebView.
+import './lib/webview-compat';
+
 import { Capacitor } from '@capacitor/core';
 import { createRoot } from 'react-dom/client';
 
