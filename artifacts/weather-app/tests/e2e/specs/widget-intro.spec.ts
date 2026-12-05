@@ -20,7 +20,7 @@ async function probe(page: import('@playwright/test').Page) {
   return page.evaluate(() => {
     const button = document.querySelector('[data-testid="button-add-widget"]') as HTMLElement | null;
     const shell = document.querySelector('.weather-app') as HTMLElement | null;
-    if (!button) return { present: false };
+    if (!button) throw new Error('add-widget button is not in the document');
     const rect = button.getBoundingClientRect();
     const points = {
       center: { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 },
