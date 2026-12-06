@@ -915,9 +915,10 @@ const TRANSCRIPT_RULES: ReadonlyArray<{ intent: DaymarkIntentId; matches: RegExp
   { intent: DAYMARK_INTENTS.uv, matches: /\buv\b|\bsun protection\b|\bsunscreen\b|\bsun cream\b|\bsunblock\b|\bsunburn\b|\bburn\b|\bprotection solaire\b|\bcreme solaire\b|\bprotector solar\b|\bcrema solar\b|\bquemadura\b/ },
   { intent: DAYMARK_INTENTS.airQuality, matches: /\bair quality\b|\baqi\b|\bpollution\b|\bpollutants?\b|\bsmog\b|\bair\b|\bqualite de l'?air\b|\bcalidad del aire\b|\bcontaminacion\b/ },
   { intent: DAYMARK_INTENTS.hours, matches: /\bnext few hours\b|\bnext hours\b|\blater\b|\bthis afternoon\b|\bthis evening\b|\btonight\b|\bnext few\b|\bprochaines heures\b|\bce soir\b|\bcet apres midi\b|\bproximas horas\b|\besta tarde\b|\besta noche\b/ },
-  // "il fait chaud" / "fait-il froid" / "hace calor" / "hará frío" ask how warm
-  // it is, like English "how hot is it".
-  { intent: DAYMARK_INTENTS.current, matches: /\bnow\b|\bright now\b|\bcurrently\b|\btemperature\b|\bhow (?:hot|cold|warm)\b|\bcurrent conditions?\b|\bwhat'?s it like\b|\bwhat is it like\b|\bmaintenant\b|\btemperature\b|\bquel temps\b|\bil fait (?:tres |trop )?(?:chaud|froid|frais|doux)\b|\bfait il (?:chaud|froid|frais|doux)\b|\bahora\b|\btemperatura\b|\bque tiempo\b|\b(?:hace|hara) (?:mucho )?(?:calor|frio|fresco)\b/ },
+  // Present-tense "il fait chaud" / "fait-il froid" / "hace calor" ask how warm
+  // it is now, like English "how hot is it". Future "hará calor mañana" is a
+  // tomorrow question (like "will tomorrow be warm?") and is not matched here.
+  { intent: DAYMARK_INTENTS.current, matches: /\bnow\b|\bright now\b|\bcurrently\b|\btemperature\b|\bhow (?:hot|cold|warm)\b|\bcurrent conditions?\b|\bwhat'?s it like\b|\bwhat is it like\b|\bmaintenant\b|\btemperature\b|\bquel temps\b|\bil fait (?:tres |trop )?(?:chaud|froid|frais|doux)\b|\bfait il (?:chaud|froid|frais|doux)\b|\bahora\b|\btemperatura\b|\bque tiempo\b|\bhace (?:mucho )?(?:calor|frio|fresco)\b/ },
   { intent: DAYMARK_INTENTS.today, matches: /\btoday\b|\bweather\b|\bforecast\b|\bbriefing\b|\baujourd'?hui\b|\bmeteo\b|\bhoy\b|\btiempo\b|\bpronostico\b/ },
 ];
 

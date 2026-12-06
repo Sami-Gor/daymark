@@ -896,8 +896,10 @@ describe('Spanish and French temperature constructions', () => {
   ])('%s → current', (text, intents) => {
     expect(resolveIntentTranscripts(text)).toEqual(intents);
   });
-  it('"hará calor mañana" asks about tomorrow warmth', () => {
-    expect([...resolveIntentTranscripts('¿Hará calor mañana?')].sort()).toEqual([T.current, T.tomorrow].sort());
+  it('"hará calor mañana" is a tomorrow question, like "will tomorrow be warm?"', () => {
+    expect(resolveIntentTranscripts('¿Hará calor mañana?')).toEqual([T.tomorrow]);
+    expect(resolveIntentTranscripts('Will tomorrow be warm?')).toEqual([T.tomorrow]);
+    expect(resolveIntentTranscripts('Fera-t-il chaud demain ?')).toEqual([T.tomorrow]);
   });
   it('recognises present/future rain verbs and storms', () => {
     expect(resolveIntentTranscripts('il pleut')).toEqual([T.rain]);
