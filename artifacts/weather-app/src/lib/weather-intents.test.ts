@@ -813,3 +813,96 @@ describe('compound intent edge cases (synthetic payloads)', () => {
     expect(response.spokenText.toLowerCase()).not.toContain('undefined');
   });
 });
+
+/*
+ * V2.5 corpus remediation regressions (fix/v25-intent-locale-parser).
+ * EN prompts U181/U182/U200 are the PROPOSED-200 corpus rows. Every FR/ES
+ * phrase here is an authored test string, not a human-sourced utterance.
+ */
+describe('today overview kept in compound questions', () => {
+  const T = DAYMARK_INTENTS;
+  const asSet = (text: string) => [...resolveIntentTranscripts(text)].sort();
+  const sorted = (...ids: string[]) => [...ids].sort();
+
+  it.each([
+    ["Give me today's briefing, including rain and wind.", [T.today, T.rain, T.wind]], // U181
+    ["What's today's weather, will it rain, and how windy will it be?", [T.today, T.rain, T.wind]], // U182
+    ["What's today's forecast for rain and wind?", [T.today, T.rain, T.wind]], // U200
+  ])('corpus row %s keeps today', (text, intents) => {
+    expect(asSet(text)).toEqual(sorted(...intents));
+  });
+
+  it.each([
+    // English
+    ["What's today's forecast, and will it rain?", [T.today, T.rain]],
+    ["Give me today's briefing and tell me how windy it is.", [T.today, T.wind]],
+    ["Today's weather please, with the rain and the wind.", [T.today, T.rain, T.wind]],
+    // French (authored)
+    ["Quelle est la météo d'aujourd'hui, et va-t-il pleuvoir ?", [T.today, T.rain]],
+    ["Donne-moi la météo d'aujourd'hui et dis-moi s'il y a du vent.", [T.today, T.wind]],
+    ["Donne-moi la météo d'aujourd'hui, avec la pluie et le vent.", [T.today, T.rain, T.wind]],
+    // Spanish (authored)
+    ['¿Cuál es el pronóstico de hoy? ¿Va a llover?', [T.today, T.rain]],
+    ['Dame el pronóstico de hoy y dime si hay viento.', [T.today, T.wind]],
+    ['Dame el pronóstico de hoy con lluvia y viento.', [T.today, T.rain, T.wind]],
+  ])('%s', (text, intents) => {
+    expect(asSet(text)).toEqual(sorted(...intents));
+  });
+
+  it.each([
+    ['Will it rain today?', [T.rain]],
+    ['Is it windy today?', [T.wind]],
+    ["What's the UV and air quality today?", [T.uv, T.airQuality]], // U197
+    ['Any warnings for today?', [T.alerts]], // U124
+    ["What's the weather and will it rain?", [T.rain]],
+    ["Va-t-il pleuvoir aujourd'hui ?", [T.rain]],
+    ['¿Va a llover hoy?', [T.rain]],
+  ])('plain day reference still drops today: %s', (text, intents) => {
+    expect(asSet(text)).toEqual(sorted(...intents));
+  });
+
+  it('keeps single today questions unchanged', () => {
+    expect(resolveIntentTranscripts("What's today's forecast?")).toEqual([T.today]);
+  });
+});
+
+describe('Spanish mañana and French matin', () => {
+  const T = DAYMARK_INTENTS;
+  it('"por la mañana" / "esta mañana" mean morning, not tomorrow', () => {
+    expect(resolveIntentTranscripts('por la mañana hace frío')).toEqual([T.current]);
+    expect(resolveIntentTranscripts('¿Llovió esta mañana?')).not.toContain(T.tomorrow);
+    expect(resolveIntentTranscripts('¿Va a llover esta mañana?')).toEqual([T.rain]);
+  });
+  it('"mañana" alone and "mañana por la mañana" still mean tomorrow', () => {
+    expect(resolveIntentTranscripts('¿Qué tiempo hará mañana?')).toContain(T.tomorrow);
+    expect(resolveIntentTranscripts('¿Va a llover mañana por la mañana?')).toEqual([T.tomorrow, T.rain]);
+  });
+  it('French "ce matin" is not tomorrow, "demain matin" is', () => {
+    expect(resolveIntentTranscripts('il fait froid ce matin')).toEqual([T.current]);
+    expect(resolveIntentTranscripts('va-t-il pleuvoir demain matin ?')).toEqual([T.tomorrow, T.rain]);
+  });
+});
+
+describe('Spanish and French temperature constructions', () => {
+  const T = DAYMARK_INTENTS;
+  it.each([
+    ['hace calor', [T.current]],
+    ['¿Hace frío ahora?', [T.current]],
+    ['hace mucho calor', [T.current]],
+    ['il fait chaud', [T.current]],
+    ['Est-ce qu’il fait froid ?', [T.current]],
+    ['Fait-il chaud dehors ?', [T.current]],
+    ["il fait chaud aujourd'hui", [T.current]],
+  ])('%s → current', (text, intents) => {
+    expect(resolveIntentTranscripts(text)).toEqual(intents);
+  });
+  it('"hará calor mañana" asks about tomorrow warmth', () => {
+    expect([...resolveIntentTranscripts('¿Hará calor mañana?')].sort()).toEqual([T.current, T.tomorrow].sort());
+  });
+  it('recognises present/future rain verbs and storms', () => {
+    expect(resolveIntentTranscripts('il pleut')).toEqual([T.rain]);
+    expect(resolveIntentTranscripts('¿Llueve?')).toEqual([T.rain]);
+    expect(resolveIntentTranscripts("il y a de l'orage")).toEqual([T.rain]);
+    expect(resolveIntentTranscripts('¿Habrá tormenta?')).toEqual([T.rain]);
+  });
+});

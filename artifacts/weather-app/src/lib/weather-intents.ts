@@ -904,16 +904,37 @@ export function normalizeTranscript(text: string): string {
 }
 
 const TRANSCRIPT_RULES: ReadonlyArray<{ intent: DaymarkIntentId; matches: RegExp }> = [
-  { intent: DAYMARK_INTENTS.tomorrow, matches: /\btomorrow\b|\bdemain\b|\bmanana\b/ },
+  // Spanish "mañana" is both "tomorrow" and "morning". After "la"/"esta"/"cada"
+  // ("por la mañana", "esta mañana") it means morning, so it must not select
+  // tomorrow. "mañana por la mañana" (tomorrow morning) still matches on the
+  // first word.
+  { intent: DAYMARK_INTENTS.tomorrow, matches: /\btomorrow\b|\bdemain\b|(?<!\b(?:la|esta|cada) )\bmanana\b/ },
   { intent: DAYMARK_INTENTS.alerts, matches: /\balerts?\b|\bwarnings?\b|\bsevere weather\b|\bdangerous\b|\bdanger\b|\balerte?s?\b|\bdangereux?\b|\balertas?\b|\bpeligro\b|\bpeligroso\b/ },
-  { intent: DAYMARK_INTENTS.rain, matches: /\brain(?:ing|y|s)?\b|\bumbrella\b|\bshowers?\b|\bdrizzle\b|\bstorm(?:y|s)?\b|\bpluie\b|\bpleuvoir\b|\bparapluie\b|\baverses?\b|\blluvia\b|\bllover\b|\bparaguas\b|\bchubascos?\b/ },
+  { intent: DAYMARK_INTENTS.rain, matches: /\brain(?:ing|y|s)?\b|\bumbrella\b|\bshowers?\b|\bdrizzle\b|\bstorm(?:y|s)?\b|\bpluie\b|\bpleuvoir\b|\bpleut\b|\bpleuvra\b|\bparapluie\b|\baverses?\b|\borages?\b|\blluvia\b|\bllover\b|\bllueve\b|\bllovera\b|\blloviendo\b|\bparaguas\b|\bchubascos?\b|\btormentas?\b/ },
   { intent: DAYMARK_INTENTS.wind, matches: /\bwind(?:y|s)?\b|\bgusts?\b|\bgusty\b|\bvent\b|\bventeux\b|\bviento\b|\brachas?\b|\brafagas?\b/ },
   { intent: DAYMARK_INTENTS.uv, matches: /\buv\b|\bsun protection\b|\bsunscreen\b|\bsun cream\b|\bsunblock\b|\bsunburn\b|\bburn\b|\bprotection solaire\b|\bcreme solaire\b|\bprotector solar\b|\bcrema solar\b|\bquemadura\b/ },
   { intent: DAYMARK_INTENTS.airQuality, matches: /\bair quality\b|\baqi\b|\bpollution\b|\bpollutants?\b|\bsmog\b|\bair\b|\bqualite de l'?air\b|\bcalidad del aire\b|\bcontaminacion\b/ },
   { intent: DAYMARK_INTENTS.hours, matches: /\bnext few hours\b|\bnext hours\b|\blater\b|\bthis afternoon\b|\bthis evening\b|\btonight\b|\bnext few\b|\bprochaines heures\b|\bce soir\b|\bcet apres midi\b|\bproximas horas\b|\besta tarde\b|\besta noche\b/ },
-  { intent: DAYMARK_INTENTS.current, matches: /\bnow\b|\bright now\b|\bcurrently\b|\btemperature\b|\bhow (?:hot|cold|warm)\b|\bcurrent conditions?\b|\bwhat'?s it like\b|\bwhat is it like\b|\bmaintenant\b|\btemperature\b|\bquel temps\b|\bahora\b|\btemperatura\b|\bque tiempo\b/ },
+  // "il fait chaud" / "fait-il froid" / "hace calor" / "hará frío" ask how warm
+  // it is, like English "how hot is it".
+  { intent: DAYMARK_INTENTS.current, matches: /\bnow\b|\bright now\b|\bcurrently\b|\btemperature\b|\bhow (?:hot|cold|warm)\b|\bcurrent conditions?\b|\bwhat'?s it like\b|\bwhat is it like\b|\bmaintenant\b|\btemperature\b|\bquel temps\b|\bil fait (?:tres |trop )?(?:chaud|froid|frais|doux)\b|\bfait il (?:chaud|froid|frais|doux)\b|\bahora\b|\btemperatura\b|\bque tiempo\b|\b(?:hace|hara) (?:mucho )?(?:calor|frio|fresco)\b/ },
   { intent: DAYMARK_INTENTS.today, matches: /\btoday\b|\bweather\b|\bforecast\b|\bbriefing\b|\baujourd'?hui\b|\bmeteo\b|\bhoy\b|\btiempo\b|\bpronostico\b/ },
 ];
+
+/*
+ * The umbrella `today` intent is normally dropped from a compound question
+ * because its briefing repeats the specific subjects. It is kept when the
+ * speaker explicitly names today AND asks for the overview itself ("give me
+ * today's briefing, including rain and wind", "la météo d'aujourd'hui avec la
+ * pluie", "el pronóstico de hoy con lluvia y viento"). A plain day reference
+ * ("will it rain today") is not an overview request and still drops it.
+ */
+const EXPLICIT_TODAY = /\btoday'?s?\b|\baujourd'?hui\b|\bhoy\b/;
+const OVERVIEW_REQUEST = /\bweather\b|\bforecast\b|\bbriefing\b|\boutlook\b|\bmeteo\b|\bprevisions?\b|\bbulletin\b|\bpronostico\b|\bprevision\b|\bresumen\b|\btiempo (?:de|para) hoy\b/;
+
+function asksForTodayOverview(normalized: string): boolean {
+  return EXPLICIT_TODAY.test(normalized) && OVERVIEW_REQUEST.test(normalized);
+}
 
 /**
  * Every intent named by the transcript, in rule order and without duplicates.
@@ -921,7 +942,8 @@ const TRANSCRIPT_RULES: ReadonlyArray<{ intent: DaymarkIntentId; matches: RegExp
  * A compound question ("will it rain, how warm is it and how windy is it")
  * returns rain + current + wind. The umbrella `today` intent is dropped when
  * the user asked for specific subjects, because its briefing already includes
- * them and would repeat the same facts.
+ * them and would repeat the same facts, unless the speaker explicitly asked
+ * for today's overview as well (see asksForTodayOverview).
  */
 export function resolveIntentTranscripts(transcript: string | null | undefined): DaymarkIntentId[] {
   if (!transcript) return [];
@@ -931,7 +953,7 @@ export function resolveIntentTranscripts(transcript: string | null | undefined):
   for (const rule of TRANSCRIPT_RULES) {
     if (rule.matches.test(normalized) && !found.includes(rule.intent)) found.push(rule.intent);
   }
-  if (found.length > 1) {
+  if (found.length > 1 && !asksForTodayOverview(normalized)) {
     const umbrella = found.indexOf(DAYMARK_INTENTS.today);
     if (umbrella !== -1) found.splice(umbrella, 1);
   }
