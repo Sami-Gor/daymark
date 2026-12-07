@@ -3,15 +3,18 @@ import {
   airLevel,
   compareLocationTimes,
   displayTempWithUnit,
+  formatLocationDate,
   formatLocationTime,
   getCurrentLocationTime,
   getLocationClockReading,
   getLocationLocalDate,
   getSunProtectionWindow,
+  searchPlaces,
   temperaturePhrase,
   uvLevel,
   uvValue,
   weatherCopy,
+  type Place,
   type Unit,
   type WeatherPayload,
 } from './weather';
@@ -37,12 +40,14 @@ export const DAYMARK_INTENTS = {
   today: 'daymark.today',
   current: 'daymark.current',
   rain: 'daymark.rain',
+  snow: 'daymark.snow',
   wind: 'daymark.wind',
   uv: 'daymark.uv',
   airQuality: 'daymark.air_quality',
   alerts: 'daymark.alerts',
   hours: 'daymark.hours',
   tomorrow: 'daymark.tomorrow',
+  weekday: 'daymark.weekday',
 } as const;
 
 export type DaymarkIntentId = (typeof DAYMARK_INTENTS)[keyof typeof DAYMARK_INTENTS];
@@ -71,6 +76,12 @@ export type IntentContext = {
    * changing the payload or the device timezone.
    */
   now?: number | null;
+  /**
+   * Requested calendar weekday, 0 = Sunday … 6 = Saturday. The caller resolves
+   * this from the transcript; getWeekdaySummary maps it from the device's local
+   * calendar date to the matching forecast row.
+   */
+  weekday?: number | null;
   unit?: Unit;
   locale?: string | string[] | null;
 };
@@ -80,6 +91,105 @@ const DEFAULT_UNIT: Unit = 'celsius';
 function translator(context: IntentContext): { t: Translate; locale: ReturnType<typeof resolveLocale> } {
   const locale = resolveLocale(context.locale);
   return { locale, t: (key: TranslationKey, params) => translate(locale, key, params) };
+}
+
+export type WeekdayIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+
+const WEEKDAY_ALIASES: ReadonlyArray<readonly [WeekdayIndex, readonly string[]]> = [
+  [0, ['sunday', 'dimanche', 'domingo']],
+  [1, ['monday', 'lundi', 'lunes']],
+  [2, ['tuesday', 'mardi', 'martes']],
+  [3, ['wednesday', 'mercredi', 'miercoles']],
+  [4, ['thursday', 'jeudi', 'jueves']],
+  [5, ['friday', 'vendredi', 'viernes']],
+  [6, ['saturday', 'samedi', 'sabado']],
+];
+
+export function normalizeWeekdayIndex(value: number | null | undefined): WeekdayIndex | null {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 6) return null;
+  return value as WeekdayIndex;
+}
+
+/** Resolve a weekday name in English, French or Spanish (accent-insensitive). */
+export function resolveWeekdayFromTranscript(transcript: string | null | undefined): WeekdayIndex | null {
+  if (!transcript) return null;
+  const normalized = ` ${normalizeTranscript(transcript)} `;
+  for (const [index, aliases] of WEEKDAY_ALIASES) {
+    if (aliases.some((alias) => normalized.includes(` ${alias} `))) return index;
+  }
+  return null;
+}
+
+const PLACE_STOP_WORDS = new Set([
+  'a', 'an', 'the', 'in', 'at', 'for', 'near', 'of', 'to', 'from',
+  'what', 'whats', 'is', 'it', 'like', 'how', 'weather', 'forecast',
+  'today', 'tomorrow', 'now', 'next', 'few', 'hours', 'this', 'that',
+  'please', 'rain', 'snow', 'wind', 'temperature', 'temperatures',
+  'meteo', 'temps', 'quel', 'quelle', 'fait', 'il', 'demain',
+  'aujourdhui', 'prochaines', 'heures', 'tiempo', 'clima', 'hace',
+  'manana', 'hoy', 'proximas', 'horas', 'pronostico',
+  'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche',
+  'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado', 'domingo',
+  'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday',
+]);
+
+function cleanPlaceName(raw: string): string | null {
+  const words = raw.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  while (words.length && PLACE_STOP_WORDS.has(words[0])) words.shift();
+  while (words.length && PLACE_STOP_WORDS.has(words[words.length - 1])) words.pop();
+  if (!words.length || words.every((word) => PLACE_STOP_WORDS.has(word))) return null;
+  const value = words.join(' ');
+  return /^[a-z][a-z' -]+$/.test(value) ? value : null;
+}
+
+/**
+ * Extract a place explicitly named in a transcript. This is deliberately
+ * conservative: a failed extraction returns null, which lets the caller keep
+ * the selected location. A recognised place is never replaced by the default.
+ */
+export function extractPlaceName(transcript: string | null | undefined): string | null {
+  if (!transcript) return null;
+  const normalized = normalizeTranscript(transcript);
+  if (!normalized) return null;
+  const patterns = [
+    /\b(?:in|at|for|near|a|pour|en|para|de)\s+([a-z][a-z' -]{1,60})$/,
+    /^([a-z][a-z' -]{1,60}?)\s+(?:weather|forecast|meteo|tiempo|pronostico)\b/,
+  ];
+  for (const pattern of patterns) {
+    const match = normalized.match(pattern);
+    if (!match) continue;
+    const place = cleanPlaceName(match[1]);
+    if (place) return place;
+  }
+  return null;
+}
+
+export type SpokenPlaceResolution = {
+  requestedName: string;
+  /** Null means geocoding found no result; the caller must not substitute London. */
+  place: Place | null;
+};
+
+/**
+ * Resolve a spoken place through the same Open-Meteo geocoding service used by
+ * the visible location search. Network failures propagate to the caller so it
+ * can report an honest unavailable response rather than falling back silently.
+ */
+export async function resolveSpokenPlace(
+  transcript: string | null | undefined,
+  locale: string | string[] | null | undefined,
+  options: { signal?: AbortSignal } = {},
+): Promise<SpokenPlaceResolution | null> {
+  const requestedName = extractPlaceName(transcript);
+  if (!requestedName) return null;
+  const results = await searchPlaces(requestedName, {
+    count: 5,
+    language: resolveLocale(locale),
+    signal: options.signal,
+  });
+  if (!results.length) return { requestedName, place: null };
+  const exact = results.find((result) => result.name.toLowerCase() === requestedName);
+  return { requestedName, place: exact ?? results[0] };
 }
 
 /* One clock reading per response, so midnight cannot split an answer. */
@@ -147,6 +257,28 @@ function unavailableResponse(
 
 function isWetCode(code: number | null | undefined): boolean {
   return code != null && code >= 51;
+}
+
+function finiteNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function isSnowCode(code: number | null | undefined): boolean {
+  return code != null && ((code >= 71 && code <= 77) || code === 85 || code === 86);
+}
+
+function isRainCode(code: number | null | undefined): boolean {
+  return code != null && ((code >= 51 && code <= 67) || (code >= 80 && code <= 82));
+}
+
+function precipitationKind(snow: number | null, rain: number | null, snowCode: boolean, rainCode: boolean): 'snow' | 'rain' | 'mixed' | 'none' | null {
+  if (snow != null && snow > 0) return rain != null && rain > 0 ? 'mixed' : 'snow';
+  if (rain != null && rain > 0) return snowCode ? 'mixed' : 'rain';
+  if (snowCode && rainCode) return 'mixed';
+  if (snowCode) return 'snow';
+  if (rainCode) return 'rain';
+  if (snow != null || rain != null) return 'none';
+  return null;
 }
 
 /* Translation key for the adjective form: "rainy", not "looks rain". */
@@ -317,6 +449,127 @@ export function getRainSummary(weather: WeatherPayload, context: IntentContext =
     displayText: t('intent.rain.displayNone'),
     priority: 'low',
     data,
+  };
+}
+
+export function getSnowSummary(weather: WeatherPayload, context: IntentContext = {}): DaymarkIntentResponse {
+  const { t } = translator(context);
+  const current = weather.current ?? {};
+  const currentSnow = finiteNumber(current.snowfall);
+  const currentRainValues = [finiteNumber(current.rain), finiteNumber(current.showers)].filter((value): value is number => value != null);
+  const currentRain = currentRainValues.length ? currentRainValues.reduce((total, value) => total + value, 0) : null;
+  const currentKind = precipitationKind(currentSnow, currentRain, isSnowCode(current.weather_code), isRainCode(current.weather_code));
+  const currentData = {
+    available: true,
+    kind: currentKind,
+    now: true,
+    snowfallCm: currentSnow,
+    rainMm: currentRain,
+  };
+
+  if (currentKind === 'none') {
+    return {
+      intent: DAYMARK_INTENTS.snow,
+      title: t('intent.title.snow'),
+      spokenText: t('intent.snow.none'),
+      displayText: t('intent.snow.displayNone'),
+      priority: 'low',
+      data: { available: true, kind: 'none', now: true, expected: false, snowfallCm: currentSnow, rainMm: currentRain },
+    };
+  }
+
+  if (currentKind === 'snow' || currentKind === 'mixed' || currentKind === 'rain') {
+    const spoken = currentKind === 'snow'
+      ? t('intent.snow.now')
+      : currentKind === 'mixed'
+        ? t('intent.snow.mixedNow')
+        : t('intent.snow.rainOnlyNow');
+    const display = currentKind === 'snow'
+      ? t('intent.snow.displayNow')
+      : currentKind === 'mixed'
+        ? t('intent.snow.displayMixedNow')
+        : t('intent.snow.displayRainOnlyNow');
+    return {
+      intent: DAYMARK_INTENTS.snow,
+      title: t('intent.title.snow'),
+      spokenText: spoken,
+      displayText: display,
+      priority: currentKind === 'mixed' ? 'high' : 'normal',
+      data: currentData,
+    };
+  }
+
+  const hourly = weather.hourly ?? {};
+  const times = hourly.time ?? [];
+  const { currentTime, today } = locationDayContext(weather, context);
+  const referenceTime = currentTime ?? times[0] ?? null;
+  let snowTotal = 0;
+  let rainTotal = 0;
+  let snowKnown = false;
+  let rainKnown = false;
+  let snowCodeSeen = false;
+  let rainCodeSeen = false;
+  for (let index = 0; index < times.length; index += 1) {
+    const time = times[index];
+    if (!time) continue;
+    if (today && getLocationLocalDate(time) !== today) continue;
+    if (referenceTime && compareLocationTimes(time, referenceTime) < 0) continue;
+    const snow = finiteNumber(hourly.snowfall?.[index]);
+    if (snow != null) {
+      snowKnown = true;
+      snowTotal += snow;
+    }
+    for (const value of [finiteNumber(hourly.rain?.[index]), finiteNumber(hourly.showers?.[index])]) {
+      if (value != null) {
+        rainKnown = true;
+        rainTotal += value;
+      }
+    }
+    snowCodeSeen = snowCodeSeen || isSnowCode(hourly.weather_code?.[index]);
+    rainCodeSeen = rainCodeSeen || isRainCode(hourly.weather_code?.[index]);
+  }
+
+  const kind = precipitationKind(
+    snowKnown ? snowTotal : null,
+    rainKnown ? rainTotal : null,
+    snowCodeSeen,
+    rainCodeSeen,
+  );
+  if (kind == null) {
+    return unavailableResponse(
+      DAYMARK_INTENTS.snow,
+      t('intent.title.snow'),
+      t('intent.snow.unavailable'),
+      t('intent.snow.displayUnavailable'),
+    );
+  }
+
+  if (kind === 'none') {
+    return {
+      intent: DAYMARK_INTENTS.snow,
+      title: t('intent.title.snow'),
+      spokenText: t('intent.snow.none'),
+      displayText: t('intent.snow.displayNone'),
+      priority: 'low',
+      data: { available: true, kind, now: false, expected: false, snowfallCm: snowKnown ? snowTotal : null, rainMm: rainKnown ? rainTotal : null },
+    };
+  }
+
+  return {
+    intent: DAYMARK_INTENTS.snow,
+    title: t('intent.title.snow'),
+    spokenText: kind === 'snow'
+      ? t('intent.snow.expected')
+      : kind === 'mixed'
+        ? t('intent.snow.mixedExpected')
+        : t('intent.snow.rainOnlyExpected'),
+    displayText: kind === 'snow'
+      ? t('intent.snow.displayExpected')
+      : kind === 'mixed'
+        ? t('intent.snow.displayMixedExpected')
+        : t('intent.snow.displayRainOnlyExpected'),
+    priority: kind === 'snow' || kind === 'mixed' ? 'high' : 'normal',
+    data: { available: true, kind, now: false, expected: true, snowfallCm: snowKnown ? snowTotal : null, rainMm: rainKnown ? rainTotal : null },
   };
 }
 
@@ -695,6 +948,100 @@ export function getTomorrowSummary(weather: WeatherPayload, context: IntentConte
 }
 
 /* Today's briefing assembles the intent layer; risk comes right after current conditions. */
+function deviceDateForWeekday(weekday: WeekdayIndex, now: number): string | null {
+  const local = new Date(now);
+  if (Number.isNaN(local.getTime())) return null;
+  const today = `${local.getFullYear()}-${String(local.getMonth() + 1).padStart(2, '0')}-${String(local.getDate()).padStart(2, '0')}`;
+  const daysAhead = (weekday - local.getDay() + 7) % 7;
+  return addCalendarDays(today, daysAhead);
+}
+
+export function getWeekdaySummary(weather: WeatherPayload, context: IntentContext = {}): DaymarkIntentResponse {
+  const { t, locale } = translator(context);
+  const target = normalizeWeekdayIndex(context.weekday);
+  const fallbackDay = t('intent.weekday.unknownDay');
+  if (target == null) {
+    return unavailableResponse(
+      DAYMARK_INTENTS.weekday,
+      t('intent.title.weekday', { day: fallbackDay }),
+      t('intent.weekday.unavailable', { day: fallbackDay }),
+      t('intent.weekday.displayUnavailable'),
+    );
+  }
+
+  const targetDate = deviceDateForWeekday(target, resolveIntentNow(context));
+  const dayName = targetDate
+    ? formatLocationDate(targetDate, { weekday: 'long' }, locale) ?? targetDate
+    : fallbackDay;
+  if (!targetDate) {
+    return unavailableResponse(
+      DAYMARK_INTENTS.weekday,
+      t('intent.title.weekday', { day: dayName }),
+      t('intent.weekday.unavailable', { day: dayName }),
+      t('intent.weekday.displayUnavailable'),
+    );
+  }
+
+  const daily = weather.daily ?? {};
+  const index = dailyIndexForDate(weather, targetDate);
+  if (index < 0) {
+    return {
+      intent: DAYMARK_INTENTS.weekday,
+      title: t('intent.title.weekday', { day: dayName }),
+      spokenText: t('intent.weekday.outOfRange', { day: dayName }),
+      displayText: t('intent.weekday.displayUnavailable'),
+      priority: 'low',
+      data: { available: false, date: targetDate, weekday: target, day: dayName },
+    };
+  }
+
+  const unit = context.unit ?? DEFAULT_UNIT;
+  const code = daily.weather_code?.[index];
+  const condition = code == null ? null : weatherCopy(code, locale);
+  const high = daily.temperature_2m_max?.[index];
+  const low = daily.temperature_2m_min?.[index];
+  const rain = daily.precipitation_probability_max?.[index];
+  const highSpoken = spokenTemperature(high, unit, locale);
+  const lowSpoken = spokenTemperature(low, unit, locale);
+  const adjectiveKey = conditionAdjectiveKey(code);
+  const conditionPhrase = adjectiveKey ? t(adjectiveKey) : t('condition.changeable');
+
+  let spoken = t('intent.weekday.base', { day: dayName, condition: conditionPhrase });
+  if (highSpoken && lowSpoken) spoken += t('intent.weekday.withHighLow', { high: highSpoken, low: lowSpoken });
+  else if (highSpoken) spoken += t('intent.weekday.withHigh', { high: highSpoken });
+  else if (lowSpoken) spoken += t('intent.weekday.withLow', { low: lowSpoken });
+  spoken += '.';
+  if (rain != null && !Number.isNaN(rain)) {
+    const roundedRain = Math.round(rain);
+    if (roundedRain >= 40) spoken += t('intent.weekday.rainLikely', { percent: roundedRain });
+    else if (roundedRain >= 20) spoken += t('intent.weekday.rainChance', { percent: roundedRain });
+  }
+
+  const displayParts = [condition ?? '—'];
+  if (high != null && low != null) displayParts.push(`${displayTempWithUnit(high, unit)} / ${displayTempWithUnit(low, unit)}`);
+  if (rain != null && !Number.isNaN(rain)) displayParts.push(`${Math.round(rain)}%`);
+
+  return {
+    intent: DAYMARK_INTENTS.weekday,
+    title: t('intent.title.weekday', { day: dayName }),
+    spokenText: spoken,
+    displayText: displayParts.join(' · '),
+    priority: rain != null && rain >= 70 ? 'high' : 'normal',
+    data: {
+      available: true,
+      date: targetDate,
+      weekday: target,
+      day: dayName,
+      condition: condition ?? null,
+      weatherCode: code ?? null,
+      high: high ?? null,
+      low: low ?? null,
+      unit,
+      precipitationProbabilityMax: rain ?? null,
+    },
+  };
+}
+
 export function getTodayBriefing(weather: WeatherPayload, context: IntentContext = {}): DaymarkIntentResponse {
   context = withResolvedNow(context);
   const { t, locale } = translator(context);
@@ -774,6 +1121,8 @@ export function getIntentResponse(
       return getCurrentConditions(weather, context);
     case DAYMARK_INTENTS.rain:
       return getRainSummary(weather, context);
+    case DAYMARK_INTENTS.snow:
+      return getSnowSummary(weather, context);
     case DAYMARK_INTENTS.wind:
       return getWindSummary(weather, context);
     case DAYMARK_INTENTS.uv:
@@ -786,6 +1135,8 @@ export function getIntentResponse(
       return getHourlySummary(weather, context);
     case DAYMARK_INTENTS.tomorrow:
       return getTomorrowSummary(weather, context);
+    case DAYMARK_INTENTS.weekday:
+      return getWeekdaySummary(weather, context);
   }
 }
 
@@ -799,8 +1150,9 @@ export const INTENT_COMMANDS: Record<string, DaymarkIntentId> = {
   current: DAYMARK_INTENTS.current,
   now: DAYMARK_INTENTS.current,
   rain: DAYMARK_INTENTS.rain,
-  wind: DAYMARK_INTENTS.wind,
+  snow: DAYMARK_INTENTS.snow,
   windy: DAYMARK_INTENTS.wind,
+  wind: DAYMARK_INTENTS.wind,
   gusts: DAYMARK_INTENTS.wind,
   uv: DAYMARK_INTENTS.uv,
   'air-quality': DAYMARK_INTENTS.airQuality,
@@ -818,12 +1170,14 @@ export const INTENT_QUERY_VALUES: Record<DaymarkIntentId, string> = {
   [DAYMARK_INTENTS.today]: 'today',
   [DAYMARK_INTENTS.current]: 'current',
   [DAYMARK_INTENTS.rain]: 'rain',
+  [DAYMARK_INTENTS.snow]: 'snow',
   [DAYMARK_INTENTS.wind]: 'wind',
   [DAYMARK_INTENTS.uv]: 'uv',
   [DAYMARK_INTENTS.airQuality]: 'air-quality',
   [DAYMARK_INTENTS.alerts]: 'alerts',
   [DAYMARK_INTENTS.hours]: 'hours',
   [DAYMARK_INTENTS.tomorrow]: 'tomorrow',
+  [DAYMARK_INTENTS.weekday]: 'weekday',
 };
 
 export function resolveIntentCommand(command: string | null | undefined): DaymarkIntentId | null {
@@ -837,7 +1191,7 @@ export function getIntentQueryValue(intent: DaymarkIntentId): string {
 }
 
 export const UNKNOWN_INTENT_MESSAGE =
-  "I can help with today's weather, rain, wind, UV, air quality, the next few hours, or tomorrow.";
+  "I can help with today's weather, rain, snow, wind, UV, air quality, the next few hours, tomorrow, or a named weekday.";
 
 /**
  * Answers several intents in one response, preserving the order the caller
@@ -905,7 +1259,9 @@ export function normalizeTranscript(text: string): string {
 
 const TRANSCRIPT_RULES: ReadonlyArray<{ intent: DaymarkIntentId; matches: RegExp }> = [
   { intent: DAYMARK_INTENTS.tomorrow, matches: /\btomorrow\b|\bdemain\b|\bmanana\b/ },
+  { intent: DAYMARK_INTENTS.weekday, matches: /\b(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday|dimanche|lundi|mardi|mercredi|jeudi|vendredi|samedi|domingo|lunes|martes|miercoles|jueves|viernes|sabado)\b/ },
   { intent: DAYMARK_INTENTS.alerts, matches: /\balerts?\b|\bwarnings?\b|\bsevere weather\b|\bdangerous\b|\bdanger\b|\balerte?s?\b|\bdangereux?\b|\balertas?\b|\bpeligro\b|\bpeligroso\b/ },
+  { intent: DAYMARK_INTENTS.snow, matches: /\bsnow(?:ing|y|s)?\b|\bneige\b|\bneiger\b|\bnevar\b|\bnieve\b/ },
   { intent: DAYMARK_INTENTS.rain, matches: /\brain(?:ing|y|s)?\b|\bumbrella\b|\bshowers?\b|\bdrizzle\b|\bstorm(?:y|s)?\b|\bpluie\b|\bpleuvoir\b|\bparapluie\b|\baverses?\b|\blluvia\b|\bllover\b|\bparaguas\b|\bchubascos?\b/ },
   { intent: DAYMARK_INTENTS.wind, matches: /\bwind(?:y|s)?\b|\bgusts?\b|\bgusty\b|\bvent\b|\bventeux\b|\bviento\b|\brachas?\b|\brafagas?\b/ },
   { intent: DAYMARK_INTENTS.uv, matches: /\buv\b|\bsun protection\b|\bsunscreen\b|\bsun cream\b|\bsunblock\b|\bsunburn\b|\bburn\b|\bprotection solaire\b|\bcreme solaire\b|\bprotector solar\b|\bcrema solar\b|\bquemadura\b/ },

@@ -3,7 +3,14 @@ import { Capacitor } from '@capacitor/core';
 import { Mic, Square } from 'lucide-react';
 import { useSpeechRecognition } from '@/hooks/use-speech-recognition';
 import { useLocale } from '@/hooks/use-locale';
-import { getCombinedIntentResponse, getIntentResponse, normalizeTranscript, resolveIntentTranscripts } from '@/lib/weather-intents';
+import {
+  getCombinedIntentResponse,
+  getIntentResponse,
+  normalizeTranscript,
+  resolveIntentTranscripts,
+  resolveWeekdayFromTranscript,
+} from '@/lib/weather-intents';
+import { resolveSpokenWeather } from '@/lib/spoken-weather';
 import { SPEECH_LANGS, TTS_LANGS } from '@/lib/i18n';
 import type { Place, Unit, WeatherPayload } from '@/lib/weather';
 
@@ -58,6 +65,53 @@ export function AskDaymark({ weather, place, unit, narrationActive, speak, stopS
     );
   }
 
+  /*
+   * Resolve an explicitly spoken place before answering. The geocoder is the
+   * existing Open-Meteo search service, and an unresolved name is reported to
+   * the user rather than silently falling back to the currently displayed
+   * place (which is London on a cold start).
+   */
+  const answerTranscript = async (transcript: string) => {
+    const question = normalizeTranscript(transcript);
+    const intents = resolveIntentTranscripts(question);
+    if (!intents.length) {
+      setExchange({ question, answer: t('ask.unknown') });
+      return;
+    }
+
+    let responseWeather = weather;
+    let locationName = place.name;
+    const spokenWeather = await resolveSpokenWeather(question, locale);
+    if (spokenWeather) {
+      if (spokenWeather.kind === 'not-found') {
+        const answer = t('ask.placeNotFound', { place: spokenWeather.requestedName });
+        setExchange({ question, answer });
+        pendingSpoken.current = answer;
+        return;
+      }
+      if (spokenWeather.kind === 'unavailable') {
+        const answer = t('ask.placeUnavailable', { place: spokenWeather.requestedName || t('ask.placeSearchUnavailable') });
+        setExchange({ question, answer });
+        pendingSpoken.current = answer;
+        return;
+      }
+      responseWeather = spokenWeather.weather;
+      locationName = spokenWeather.locationName;
+    }
+
+    const context = {
+      locationName,
+      unit,
+      locale,
+      weekday: resolveWeekdayFromTranscript(question),
+    };
+    const response = intents.length > 1
+      ? getCombinedIntentResponse(intents, responseWeather, context)
+      : getIntentResponse(intents[0], responseWeather, context);
+    setExchange({ question, answer: response.spokenText });
+    pendingSpoken.current = response.spokenText;
+  };
+
   const ask = () => {
     stopSpeech(); // never compete with the "Hear today" playback
     setExchange(null);
@@ -65,20 +119,7 @@ export function AskDaymark({ weather, place, unit, narrationActive, speak, stopS
     recognition.start({
       lang: SPEECH_LANGS[locale],
       locale,
-      onTranscript: (transcript) => {
-        const question = normalizeTranscript(transcript);
-        const intents = resolveIntentTranscripts(question);
-        if (!intents.length) {
-          setExchange({ question, answer: t('ask.unknown') });
-          return;
-        }
-        const context = { locationName: place.name, unit, locale };
-        const response = intents.length > 1
-          ? getCombinedIntentResponse(intents, weather, context)
-          : getIntentResponse(intents[0], weather, context);
-        setExchange({ question, answer: response.spokenText });
-        pendingSpoken.current = response.spokenText;
-      },
+      onTranscript: (transcript) => { void answerTranscript(transcript); },
     });
   };
 
