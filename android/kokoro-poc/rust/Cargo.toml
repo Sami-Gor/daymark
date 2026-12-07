@@ -21,7 +21,7 @@ regex = "1"
 # scripts/build-kokoro-android.sh to route English G2P through it and to stop
 # compiling the eSpeak-derived C translation unit. No eSpeak source, crate or
 # data file is part of the build.
-kokoro-en = { path = "../.build/kokoro-src", default-features = false }
+kokoro-en = { path = ".build/kokoro-src", default-features = false }
 
 [profile.release]
 lto = true

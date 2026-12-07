@@ -114,6 +114,7 @@ android/*.aab
 
 # Kokoro POC build artifacts (external crate checkout + cargo/NDK leftovers)
 android/kokoro-poc/.build/
+android/kokoro-poc/rust/.build/
 android/.cargo/
 
 # Kokoro POC generated inputs (fetch/build via android/kokoro-poc/scripts)

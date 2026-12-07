@@ -3,7 +3,7 @@
 # Builds the Daymark Kokoro POC native library for Android arm64-v8a.
 #
 # Steps:
-#   1. clones pguso/kokoro at the pinned commit into .build/kokoro-src (gitignored)
+#   1. clones pguso/kokoro at the pinned commit into rust/.build/kokoro-src (gitignored)
 #      and applies Daymark's two source patches:
 #        - kokoro-synth-phonemes.patch: prephonemized synthesis entry point
 #        - kokoro-loqui-g2p.patch: replace the English Misaki+eSpeak backend
@@ -25,7 +25,12 @@ POC_DIR="$(cd "$HERE/.." && pwd)"
 ROOT="$(cd "$POC_DIR/.." && pwd)"
 RUST_DIR="$POC_DIR/rust"
 BUILD_DIR="$POC_DIR/.build"
-KOKORO_SRC="$BUILD_DIR/kokoro-src"
+# The kokoro-en checkout lives under the Cargo package root (rust/) on purpose:
+# Cargo hashes a path dependency by its path relative to the workspace root
+# only when it is inside that root; outside it, the absolute checkout path
+# feeds every crate's -C metadata/StableCrateId, so symbol names and the
+# library bytes changed with the checkout location.
+KOKORO_SRC="$RUST_DIR/.build/kokoro-src"
 KOKORO_COMMIT="b42bd5cf915163607cb51984cabf273dcf09755e"
 NDK="${ANDROID_NDK_HOME:-$HOME/.bubblewrap/android_sdk/ndk/29.0.14206865}"
 case "$(uname -s)" in
