@@ -10,6 +10,7 @@ A calm, privacy-conscious weather app for the web (PWA) and Android. Current con
   <a href="https://github.com/Sami-Gor/daymark/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/Sami-Gor/daymark/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="https://github.com/Sami-Gor/daymark/actions/workflows/android-ci.yml"><img alt="Android CI status" src="https://github.com/Sami-Gor/daymark/actions/workflows/android-ci.yml/badge.svg?branch=main"></a>
   <a href="https://github.com/Sami-Gor/daymark/actions/workflows/codeql.yml"><img alt="CodeQL status" src="https://github.com/Sami-Gor/daymark/actions/workflows/codeql.yml/badge.svg?branch=main"></a>
+  <a href="https://ko-fi.com/skylinelab"><img alt="Sponsor Daymark on Ko-fi" src="https://img.shields.io/badge/Sponsor-Daymark-FF5E5B?logo=kofi&logoColor=white"></a>
 </p>
 
 **Live app:** https://daymark-weather.pages.dev · **Source:** https://github.com/Sami-Gor/daymark
