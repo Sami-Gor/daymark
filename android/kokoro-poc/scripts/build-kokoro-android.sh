@@ -28,7 +28,18 @@ BUILD_DIR="$POC_DIR/.build"
 KOKORO_SRC="$BUILD_DIR/kokoro-src"
 KOKORO_COMMIT="b42bd5cf915163607cb51984cabf273dcf09755e"
 NDK="${ANDROID_NDK_HOME:-$HOME/.bubblewrap/android_sdk/ndk/29.0.14206865}"
-TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/darwin-x86_64"
+case "$(uname -s)" in
+  Darwin) NDK_HOST_TAG="darwin-x86_64" ;;  # the NDK ships a universal binary under this name
+  Linux) NDK_HOST_TAG="linux-x86_64" ;;
+  *) echo "error: unsupported build host $(uname -s)" >&2; exit 1 ;;
+esac
+TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/$NDK_HOST_TAG"
+if [ ! -x "$TOOLCHAIN/bin/llvm-ar" ]; then
+  echo "error: NDK toolchain not found at $TOOLCHAIN" >&2; exit 1
+fi
+REPO_ROOT="$(cd "$ROOT/.." && pwd)"
+CARGO_HOME_DIR="${CARGO_HOME:-$HOME/.cargo}"
+RUSTUP_HOME_DIR="${RUSTUP_HOME:-$HOME/.rustup}"
 
 mkdir -p "$BUILD_DIR"
 if [ ! -d "$KOKORO_SRC/.git" ]; then
@@ -69,14 +80,16 @@ export CXX_aarch64_linux_android="$TOOLCHAIN/bin/aarch64-linux-android26-clang++
 export AR_aarch64_linux_android="$TOOLCHAIN/bin/llvm-ar"
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/bin/aarch64-linux-android26-clang"
 
-mkdir -p "$ROOT/.cargo"
-if ! grep -q "aarch64-linux-android" "$ROOT/.cargo/config.toml" 2>/dev/null; then
-  cat >> "$ROOT/.cargo/config.toml" <<EOF
-[target.aarch64-linux-android]
-linker = "$TOOLCHAIN/bin/aarch64-linux-android26-clang"
-ar = "$TOOLCHAIN/bin/llvm-ar"
-EOF
-fi
+# Reproducibility: strip builder-specific absolute paths (checkout location,
+# cargo registry, rustup and NDK install dirs) from debug info and panic
+# strings, so the library is byte-identical wherever the repo is checked out.
+# The linker and archiver are passed by environment above; no absolute paths
+# are written into android/.cargo/config.toml any more.
+REMAP="--remap-path-prefix=$REPO_ROOT=/daymark --remap-path-prefix=$CARGO_HOME_DIR=/cargo --remap-path-prefix=$RUSTUP_HOME_DIR=/rustup --remap-path-prefix=$NDK=/ndk"
+export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }$REMAP"
+PREFIX_MAP="-ffile-prefix-map=$REPO_ROOT=/daymark -ffile-prefix-map=$CARGO_HOME_DIR=/cargo -ffile-prefix-map=$NDK=/ndk"
+export CFLAGS_aarch64_linux_android="$PREFIX_MAP" CXXFLAGS_aarch64_linux_android="$PREFIX_MAP"
+export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$REPO_ROOT" log -1 --format=%ct 2>/dev/null || echo 0)}"
 
 cd "$RUST_DIR"
 env "CC_aarch64-linux-android=$TOOLCHAIN/bin/aarch64-linux-android26-clang" \
@@ -106,6 +119,13 @@ if grep -Eiq "$ESPEAK_PATTERN" "$BUILD_DIR/native-symbols.txt"; then
   exit 1
 fi
 "$TOOLCHAIN/bin/llvm-strings" "$SO" > "$BUILD_DIR/native-strings.txt"
+# Fail if any builder path survived the remap (reproducibility gate).
+for leaked in "$REPO_ROOT" "$CARGO_HOME_DIR" "$RUSTUP_HOME_DIR" "$NDK"; do
+  if grep -Fq "$leaked" "$BUILD_DIR/native-strings.txt"; then
+    echo "error: $SO embeds the builder path $leaked" >&2
+    exit 1
+  fi
+done
 if grep -Eiq "$ESPEAK_PATTERN" "$BUILD_DIR/native-strings.txt"; then
   echo "error: $SO still contains eSpeak strings/data" >&2
   exit 1
