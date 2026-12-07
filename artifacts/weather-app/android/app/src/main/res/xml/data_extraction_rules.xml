@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 12+ (targetSdk >= 31) ignores android:allowBackup="false" for
+  device-to-device transfer. Daymark keeps no account or history and its only
+  app data is on-device state (WebView localStorage, widget forecast snapshot,
+  widget statistic choices, the microphone-requested flag) plus model copies
+  re-materialised from APK assets. Exclude every domain from both cloud backup
+  and device-to-device transfer so the declared no-backup intent also holds on
+  Android 12+.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
+    </device-transfer>
+</data-extraction-rules>
