@@ -4,7 +4,7 @@ import { Mic, Square } from 'lucide-react';
 import { useSpeechRecognition } from '@/hooks/use-speech-recognition';
 import { useLocale } from '@/hooks/use-locale';
 import { getCombinedIntentResponse, getIntentResponse, normalizeTranscript, resolveIntentTranscripts } from '@/lib/weather-intents';
-import { SPEECH_LANGS, TTS_LANGS } from '@/lib/i18n';
+import { resolveLocale, SPEECH_LANGS, TTS_LANGS } from '@/lib/i18n';
 import type { Place, Unit, WeatherPayload } from '@/lib/weather';
 
 type Exchange = { question: string; answer: string };
@@ -30,7 +30,10 @@ export function AskDaymark({ weather, place, unit, narrationActive, speak, stopS
   const { locale, t } = useLocale();
   const recognition = useSpeechRecognition();
   const [exchange, setExchange] = useState<Exchange | null>(null);
-  const pendingSpoken = useRef('');
+  // The reply and the narration locale of the session that produced it, so a
+  // language change while listening cannot narrate the answer in a voice for
+  // a different language.
+  const pendingSpoken = useRef<{ text: string; lang: string } | null>(null);
 
   // Narration and microphone capture must never run together; the opposite
   // direction (listening stops playback) is handled in the ask handler.
@@ -42,11 +45,11 @@ export function AskDaymark({ weather, place, unit, narrationActive, speak, stopS
   // microphone never picks up Daymark's own reply.
   useEffect(() => {
     if (recognition.isListening) return;
-    const text = pendingSpoken.current;
-    if (!text) return;
-    pendingSpoken.current = '';
-    speak(text, TTS_LANGS[locale]);
-  }, [recognition.isListening, speak, locale]);
+    const pending = pendingSpoken.current;
+    if (!pending?.text) return;
+    pendingSpoken.current = null;
+    speak(pending.text, pending.lang);
+  }, [recognition.isListening, speak]);
 
   if (!recognition.supportResolved) return null;
   if (!recognition.supported) {
@@ -61,23 +64,27 @@ export function AskDaymark({ weather, place, unit, narrationActive, speak, stopS
   const ask = () => {
     stopSpeech(); // never compete with the "Hear today" playback
     setExchange(null);
-    pendingSpoken.current = '';
+    pendingSpoken.current = null;
+    // The session's language is fixed when the user taps: recognition, the
+    // answer text and the narration voice all use it.
+    const sessionLocale = locale;
     recognition.start({
-      lang: SPEECH_LANGS[locale],
-      locale,
-      onTranscript: (transcript) => {
+      lang: SPEECH_LANGS[sessionLocale],
+      locale: sessionLocale,
+      onTranscript: (transcript, lang) => {
+        const answerLocale = resolveLocale(lang || SPEECH_LANGS[sessionLocale]);
         const question = normalizeTranscript(transcript);
         const intents = resolveIntentTranscripts(question);
         if (!intents.length) {
           setExchange({ question, answer: t('ask.unknown') });
           return;
         }
-        const context = { locationName: place.name, unit, locale };
+        const context = { locationName: place.name, unit, locale: answerLocale };
         const response = intents.length > 1
           ? getCombinedIntentResponse(intents, weather, context)
           : getIntentResponse(intents[0], weather, context);
         setExchange({ question, answer: response.spokenText });
-        pendingSpoken.current = response.spokenText;
+        pendingSpoken.current = { text: response.spokenText, lang: TTS_LANGS[answerLocale] };
       },
     });
   };

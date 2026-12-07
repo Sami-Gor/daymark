@@ -385,6 +385,7 @@ const fr: Record<TranslationKey, string> = {
   'intent.tomorrow.rainChance': ' {percent} % de risque de pluie.',
   'ask.error.emptyTranscript': "Je vous ai entendu, mais je n'ai pas pu en extraire de mots. Touchez Demander à Daymark et réessayez.",
   'ask.error.decodeFailed': "La reconnaissance vocale a échoué sur cet appareil. Touchez Demander à Daymark et réessayez.",
+  'ask.error.languageMismatch': "Ce n'a pas été reconnu comme du français. Touchez Demander à Daymark et réessayez en français, ou changez la langue de l'application.",
   'ask.error.modelRejected': "Le modèle vocal de l'appareil n'a pas pu être utilisé pour cet enregistrement ; rien n'a été transcrit. Vous pouvez toujours utiliser Daymark sans la voix.",
   'widgetIntro.title': 'Votre météo, d’un coup d’œil',
   'widgetIntro.body': 'Consultez la météo, la qualité de l’air, l’indice UV et les heures de lever et de coucher du soleil depuis l’écran d’accueil.',

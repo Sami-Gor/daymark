@@ -469,7 +469,7 @@ public class ParakeetLifecycleRaceTest {
         }
 
         @Override
-        void notifyResult(int sessionId, String transcript) {
+        void notifyResult(int sessionId, String transcript, String locale) {
             events.add(Observed.result(sessionId, transcript));
         }
 

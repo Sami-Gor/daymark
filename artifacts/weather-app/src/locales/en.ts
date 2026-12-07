@@ -405,6 +405,7 @@ const en = {
   'intent.tomorrow.rainChance': " There's a {percent}% chance of rain.",
   'ask.error.emptyTranscript': "I heard you, but I couldn't make out any words. Tap Ask Daymark and try again.",
   'ask.error.decodeFailed': 'Voice recognition failed on this device. Tap Ask Daymark to try again.',
+  'ask.error.languageMismatch': "That wasn't recognised as English. Tap Ask Daymark and try again in English, or change the app language.",
   'ask.error.modelRejected': "The on-device voice model couldn't be used for this recording, so nothing was transcribed. You can still use Daymark without voice input.",
   'widgetIntro.title': 'Your weather, at a glance',
   'widgetIntro.body': 'See your weather, air quality, UV and daylight times directly from your home screen.',
