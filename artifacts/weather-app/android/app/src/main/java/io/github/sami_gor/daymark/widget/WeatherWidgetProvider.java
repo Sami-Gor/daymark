@@ -143,8 +143,9 @@ public final class WeatherWidgetProvider extends AppWidgetProvider {
 
     /**
      * Schedule one cached-data redraw at the two-hour freshness boundary.
-     * No network work is performed. If the saved snapshot is already stale,
-     * the redraw has already happened and no repeating alarm is left behind.
+     * No network work is performed. Once the cached snapshot is stale, keep a
+     * two-hour cadence so a placed widget continues to redraw without the app
+     * being opened; this is a cached render, not a network refresh.
      */
     public static void scheduleRefresh(Context context) {
         AlarmManager alarms = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
@@ -155,10 +156,13 @@ public final class WeatherWidgetProvider extends AppWidgetProvider {
         WidgetWeather weather = WidgetWeatherStore.load(context);
         long refreshAt = weather == null ? 0L : WidgetFormatter.refreshAt(weather.fetchedAt);
         long now = System.currentTimeMillis();
-        if (refreshAt <= now) {
+        if (refreshAt <= 0L) {
             alarms.cancel(pending);
             pending.cancel();
             return;
+        }
+        if (refreshAt <= now) {
+            refreshAt = now + WidgetFormatter.STALE_AFTER_MS;
         }
         // Inexact-but-doze-safe: no SCHEDULE_EXACT_ALARM permission is needed,
         // and this is a display freshness refresh rather than a time-critical
