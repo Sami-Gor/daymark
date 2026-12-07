@@ -113,10 +113,27 @@ function Home() {
     const id = ++selectionId.current;
     setIsLocating(true);
     setError('');
+    // WebView geolocation can remain pending when the permission is revoked or
+    // the platform never invokes either callback. Keep an independent UI
+    // deadline so the user always gets the localized retry/fallback notice.
+    let locationDeadline: ReturnType<typeof setTimeout> | undefined;
+    const clearLocationDeadline = () => {
+      if (locationDeadline !== undefined) {
+        clearTimeout(locationDeadline);
+        locationDeadline = undefined;
+      }
+    };
+    locationDeadline = setTimeout(() => {
+      if (id !== selectionId.current) return;
+      selectionId.current += 1; // late native callbacks must not replace the fallback
+      setIsLocating(false);
+      setLocationFailure('timeout');
+    }, 12500);
     // The locality dataset loads in parallel with the GPS fix; it only ever
     // improves the place label and never delays weather (see below).
     void ensureLocalityIndex().catch(() => undefined);
     navigator.geolocation.getCurrentPosition(async ({ coords }) => {
+      clearLocationDeadline();
       // Both Android and web/PWA apply the same latitude-aware on-device grid
       // (0.025° latitude minimum; longitude widens where needed to preserve
       // 3 km²). Android additionally requests only ACCESS_COARSE_LOCATION, so
@@ -167,6 +184,7 @@ function Home() {
         if (id === selectionId.current) setIsLocating(false);
       }
     }, (geoError) => {
+      clearLocationDeadline();
       if (id !== selectionId.current) return;
       setIsLocating(false);
       setLocationFailure(locationFailureFromCode(geoError?.code));
