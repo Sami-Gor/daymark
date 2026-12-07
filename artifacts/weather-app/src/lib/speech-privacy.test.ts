@@ -71,7 +71,7 @@ describe('V2 speech privacy boundary', () => {
 
   it('keeps the transcript flow inside intent resolution and UI state', () => {
     const ask = read('src/components/weather/AskDaymark.tsx');
-    expect(ask).toContain('onTranscript: (transcript)');
+    expect(ask).toContain('onTranscript: (transcript, lang)');
     expect(ask).toContain('normalizeTranscript(transcript)');
     expect(ask).toContain('resolveIntentTranscripts(question)');
     expect(ask).not.toMatch(/(?:fetch|XMLHttpRequest|axios|localStorage|sendBeacon)/);

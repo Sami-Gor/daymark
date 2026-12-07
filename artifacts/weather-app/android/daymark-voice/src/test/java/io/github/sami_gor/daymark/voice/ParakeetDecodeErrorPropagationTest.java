@@ -298,7 +298,7 @@ public class ParakeetDecodeErrorPropagationTest {
         }
 
         @Override
-        void notifyResult(int sessionId, String transcript) {
+        void notifyResult(int sessionId, String transcript, String locale) {
             events.add(new RecordedEvent("result", sessionId, null, transcript));
         }
 

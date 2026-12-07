@@ -150,6 +150,8 @@ public class ParakeetSpeechRecognitionPlugin extends Plugin {
     /** One capture session. */
     private static final class Session {
         final int id;
+        /** Canonical recognition locale (en-GB, fr-FR or es-ES); see RecognitionLocale. */
+        final String locale;
         final StartCallback start;
         final AtomicBoolean cancelled = new AtomicBoolean(false);
         /** Exactly-one-terminal-outcome guard: result or error, never both. */
@@ -159,8 +161,9 @@ public class ParakeetSpeechRecognitionPlugin extends Plugin {
         /** Published by the worker once the microphone is live; worker-owned. */
         volatile SpeechCaptureDevice device;
 
-        Session(int id, StartCallback start) {
+        Session(int id, String locale, StartCallback start) {
             this.id = id;
+            this.locale = locale;
             this.start = start;
         }
 
@@ -204,6 +207,12 @@ public class ParakeetSpeechRecognitionPlugin extends Plugin {
         final int sessionId = call.getInt("sessionId", -1);
         if (sessionId < 0) {
             call.reject("invalid-session");
+            return;
+        }
+        // The selected interface language must reach recognition: an
+        // unsupported tag is rejected rather than silently decoded.
+        if (RecognitionLocale.canonical(call.getString("lang")) == null) {
+            call.reject(RecognitionLocale.LANGUAGE_UNSUPPORTED);
             return;
         }
 
@@ -379,7 +388,12 @@ public class ParakeetSpeechRecognitionPlugin extends Plugin {
     }
 
     private void beginCapture(PluginCall call, int sessionId) {
-        beginSession(sessionId, new StartCallback() {
+        String locale = RecognitionLocale.canonical(call.getString("lang"));
+        if (locale == null) {
+            call.reject(RecognitionLocale.LANGUAGE_UNSUPPORTED);
+            return;
+        }
+        beginSession(sessionId, locale, new StartCallback() {
             @Override
             public void onSuccess() {
                 call.resolve();
@@ -401,7 +415,12 @@ public class ParakeetSpeechRecognitionPlugin extends Plugin {
      *         rejection code
      */
     Session beginSession(int sessionId, StartCallback start) {
-        final Session session = new Session(sessionId, start);
+        return beginSession(sessionId, RecognitionLocale.DEFAULT_LOCALE, start);
+    }
+
+    /** Begins a session for a canonical recognition locale. */
+    Session beginSession(int sessionId, String locale, StartCallback start) {
+        final Session session = new Session(sessionId, locale, start);
         synchronized (stateLock) {
             if (released) {
                 session.settleFailure("offline-unavailable");
@@ -688,13 +707,27 @@ public class ParakeetSpeechRecognitionPlugin extends Plugin {
                 // outcome here.
                 return;
             }
+            if (!RecognitionLocale.transcriptMatchesLocale(session.locale, transcript)) {
+                // The multilingual model decoded the audio as a language the
+                // selected locale cannot be (for example Cyrillic or Greek
+                // text for fr-FR). Fail explicitly instead of delivering it.
+                activeSession = null;
+                if (!session.terminal.compareAndSet(false, true)) {
+                    return;
+                }
+                String code = RecognitionLocale.LANGUAGE_MISMATCH;
+                logSession("session " + session.id + " (" + session.locale + ") ended error " + code);
+                notifyError(session.id, code);
+                session.settleFailure(code);
+                return;
+            }
             activeSession = null;
             if (!session.terminal.compareAndSet(false, true)) {
                 return;
             }
-            logSession("session " + session.id + " ended result");
+            logSession("session " + session.id + " (" + session.locale + ") ended result");
             session.settleSuccess();
-            notifyResult(session.id, transcript);
+            notifyResult(session.id, transcript, session.locale);
         }
     }
 
@@ -732,11 +765,22 @@ public class ParakeetSpeechRecognitionPlugin extends Plugin {
         notifyListeners("captureEnd", event);
     }
 
-    void notifyResult(int sessionId, String transcript) {
+    void notifyResult(int sessionId, String transcript, String locale) {
+        notifyListeners("result", buildResultEvent(sessionId, transcript, locale));
+    }
+
+    /**
+     * Builds the result payload. {@code lang} is additive: the canonical
+     * recognition locale of the session, so the web layer can confirm the
+     * utterance was captured for the locale it requested. Older web bundles
+     * ignore it.
+     */
+    static JSObject buildResultEvent(int sessionId, String transcript, String locale) {
         JSObject event = new JSObject();
         event.put("sessionId", sessionId);
         event.put("transcript", transcript);
-        notifyListeners("result", event);
+        event.put("lang", locale);
+        return event;
     }
 
     /**

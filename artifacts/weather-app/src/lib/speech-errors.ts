@@ -26,6 +26,8 @@ export function describeRecognitionError(error: string | null | undefined, local
       return translate(locale, 'ask.error.modelRejected');
     case 'decode-failed':
       return translate(locale, 'ask.error.decodeFailed');
+    case 'language-mismatch':
+      return translate(locale, 'ask.error.languageMismatch');
     case 'audio-capture':
       return translate(locale, 'ask.error.audio');
     case 'network':

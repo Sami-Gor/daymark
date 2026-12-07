@@ -45,6 +45,22 @@ describe('normalizeNarrationText', () => {
     expect(normalizeNarrationText('17:30.', 'fr-FR')).toBe('dix-sept heures trente.');
   });
 
+  it('reads the app\'s French "17 h" clock format as hours, not the letter h', () => {
+    // formatLocationTime renders French times with a narrow no-break space.
+    expect(normalizeNarrationText('au plus fort vers 17\u202fh (60 %).', 'fr-FR')).toBe('au plus fort vers dix-sept heures (soixante pour cent).');
+    expect(normalizeNarrationText('vers 21 h 30', 'fr-FR')).toBe('vers vingt et une heures trente');
+    expect(normalizeNarrationText('jusqu’à 9h', 'fr-FR')).toBe('jusqu’à neuf heures');
+    // Units are untouched by the clock rule.
+    expect(normalizeNarrationText('rafales à 30 km/h', 'fr-FR')).toBe('rafales à trente kilomètres par heure');
+  });
+
+  it('drops unvoiced Spanish opening marks and French guillemets the phonemiser cannot map', () => {
+    // Box evidence: piper-plus-g2p adapter rejects '¿', '¡', '«', '»' (unmapped phonemes).
+    expect(normalizeNarrationText('¿Hace calor? ¡Sí!', 'es-ES')).toBe('Hace calor? Sí!');
+    expect(normalizeNarrationText('Il a dit « beau temps » aujourd’hui.', 'fr-FR')).toBe('Il a dit beau temps aujourd’hui.');
+    expect(normalizeNarrationText('¿Qué?', 'en-GB')).toBe('¿Qué?');
+  });
+
   it('uses feminine hour agreement for French 21:00 and 21:30', () => {
     expect(normalizeNarrationText('21:00.', 'fr-FR')).toBe('vingt et une heures.');
     expect(normalizeNarrationText('21:30.', 'fr-FR')).toBe('vingt et une heures trente.');
