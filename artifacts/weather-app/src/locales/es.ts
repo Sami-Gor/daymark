@@ -315,7 +315,7 @@ const es: Record<TranslationKey, string> = {
   'intent.wind.unavailable': 'Los datos del viento no están disponibles ahora mismo.',
   'intent.wind.calm': 'Hay muy poco viento.',
   'intent.wind.base': 'El viento sopla a unos {speed} km/h.',
-  'intent.wind.gusts': ' El viento sopla a unos {speed} km/h, con rachas de {gusts} km/h.',
+  'intent.wind.gusts': 'El viento sopla a unos {speed} km/h, con rachas de {gusts} km/h.',
   'intent.wind.display': 'Viento {speed} km/h',
   'intent.wind.displayGusts': 'Viento {speed} km/h · rachas {gusts} km/h',
   'intent.wind.displayUnavailable': 'Viento no disponible',

@@ -866,12 +866,32 @@ export function getCombinedIntentResponse(
       ? 'normal'
       : 'low';
 
+  /*
+   * When the speaker explicitly asked for today's overview as well as specific
+   * subjects ("today's briefing, including rain and wind"), the briefing leads
+   * and a subject answer is only added when the briefing does not already say
+   * it word for word (the briefing embeds the current-conditions, rain and
+   * alert sentences). This keeps the umbrella rule's intent: no repeated facts.
+   */
+  const briefing = responses.find((response) => response.intent === DAYMARK_INTENTS.today);
+  const ordered = briefing ? [briefing, ...responses.filter((response) => response !== briefing)] : responses;
+  const spokenParts: string[] = [];
+  const displayParts: string[] = [];
+  for (const response of ordered) {
+    const spoken = response.spokenText.trim();
+    const display = response.displayText.trim();
+    const alreadySaid = response !== briefing && briefing !== undefined && spoken !== '' && briefing.spokenText.includes(spoken);
+    if (!alreadySaid && spoken) spokenParts.push(spoken);
+    const alreadyShown = response !== briefing && briefing !== undefined && display !== '' && briefing.displayText.includes(display);
+    if (!alreadyShown && display) displayParts.push(display);
+  }
+
   return {
     intent: unique[0],
     intents: unique,
     title: responses.map((response) => response.title).join(' · '),
-    spokenText: responses.map((response) => response.spokenText).join(' '),
-    displayText: responses.map((response) => response.displayText).join(' · '),
+    spokenText: spokenParts.join(' '),
+    displayText: displayParts.join(' · '),
     priority,
     data: {
       available: responses.every((response) => response.data?.available !== false),
@@ -903,6 +923,28 @@ export function normalizeTranscript(text: string): string {
     .trim();
 }
 
+/*
+ * Current-conditions triggers, in three groups:
+ *
+ * - STRONG_CURRENT names the present explicitly ("now", "ahora", "maintenant")
+ *   or asks how warm it feels now ("how hot", "is it cold", "il fait froid",
+ *   "hace calor"). It always selects current conditions.
+ * - GENERIC_CURRENT is the generic "what's the weather like" question ("what's
+ *   it like", "quel temps", "qué tiempo"). With no other time scope it asks
+ *   about now; with "today", "tomorrow" or a later window it is only the frame
+ *   of that question ("quel temps fait-il aujourd'hui" = "what's the weather
+ *   today", "qué tiempo hará mañana" = "what's the weather tomorrow").
+ * - DESCRIPTIVE_CURRENT names a measurement or condition ("temperature",
+ *   "temperatura", fog, sunny, cloudy, "is it snowing"). With no other time
+ *   scope it is answered from current conditions; with "tomorrow" or a later
+ *   window the tomorrow briefing / hourly outlook already carries the
+ *   temperatures and conditions, so current conditions would answer for the
+ *   wrong time.
+ */
+const STRONG_CURRENT = /\bnow\b|\bright now\b|\bcurrently\b|\bhow (?:hot|cold|warm)\b|\bis it (?:very |too |really )?(?:hot|cold|warm|chilly|freezing)\b|\bcurrent conditions?\b|\bmaintenant\b|\bil fait (?:tres |trop )?(?:chaud|froid|frais|doux)\b|\bfait il (?:chaud|froid|frais|doux)\b|\bahora\b|\bhace (?:mucho )?(?:calor|frio|fresco)\b/;
+const GENERIC_CURRENT = /\bwhat'?s it like\b|\bwhat is it like\b|\bquel temps\b|\bque tiempo\b/;
+const DESCRIPTIVE_CURRENT = /\btemperature\b|\btemperatura\b|\bfog(?:gy)?\b|\bmist(?:y)?\b|\bis it (?:sunny|cloudy|overcast|snowing)\b|\bbrouillard\b|\bbrume\b|\bil (?:fait|fait il) beau\b|\bfait il beau\b|\bil neige\b|\bnuageux\b|\bniebla\b|\bneblina\b|\bhace (?:sol|buen tiempo)\b|\besta (?:soleado|nublado|nevando)\b|\bnieva\b/;
+
 const TRANSCRIPT_RULES: ReadonlyArray<{ intent: DaymarkIntentId; matches: RegExp }> = [
   // Spanish "mañana" is both "tomorrow" and "morning". After "la"/"esta"/"cada"
   // ("por la mañana", "esta mañana") it means morning, so it must not select
@@ -911,14 +953,17 @@ const TRANSCRIPT_RULES: ReadonlyArray<{ intent: DaymarkIntentId; matches: RegExp
   { intent: DAYMARK_INTENTS.tomorrow, matches: /\btomorrow\b|\bdemain\b|(?<!\b(?:la|esta|cada) )\bmanana\b/ },
   { intent: DAYMARK_INTENTS.alerts, matches: /\balerts?\b|\bwarnings?\b|\bsevere weather\b|\bdangerous\b|\bdanger\b|\balerte?s?\b|\bdangereux?\b|\balertas?\b|\bpeligro\b|\bpeligroso\b/ },
   { intent: DAYMARK_INTENTS.rain, matches: /\brain(?:ing|y|s)?\b|\bumbrella\b|\bshowers?\b|\bdrizzle\b|\bstorm(?:y|s)?\b|\bpluie\b|\bpleuvoir\b|\bpleut\b|\bpleuvra\b|\bparapluie\b|\baverses?\b|\borages?\b|\blluvia\b|\bllover\b|\bllueve\b|\bllovera\b|\blloviendo\b|\bparaguas\b|\bchubascos?\b|\btormentas?\b/ },
-  { intent: DAYMARK_INTENTS.wind, matches: /\bwind(?:y|s)?\b|\bgusts?\b|\bgusty\b|\bvent\b|\bventeux\b|\bviento\b|\brachas?\b|\brafagas?\b/ },
+  { intent: DAYMARK_INTENTS.wind, matches: /\bwind(?:y|s)?\b|\bgusts?\b|\bgusty\b|\bvent\b|\bventeux\b|\brafales?\b|\bviento\b|\brachas?\b|\brafagas?\b/ },
   { intent: DAYMARK_INTENTS.uv, matches: /\buv\b|\bsun protection\b|\bsunscreen\b|\bsun cream\b|\bsunblock\b|\bsunburn\b|\bburn\b|\bprotection solaire\b|\bcreme solaire\b|\bprotector solar\b|\bcrema solar\b|\bquemadura\b/ },
   { intent: DAYMARK_INTENTS.airQuality, matches: /\bair quality\b|\baqi\b|\bpollution\b|\bpollutants?\b|\bsmog\b|\bair\b|\bqualite de l'?air\b|\bcalidad del aire\b|\bcontaminacion\b/ },
   { intent: DAYMARK_INTENTS.hours, matches: /\bnext few hours\b|\bnext hours\b|\blater\b|\bthis afternoon\b|\bthis evening\b|\btonight\b|\bnext few\b|\bprochaines heures\b|\bce soir\b|\bcet apres midi\b|\bproximas horas\b|\besta tarde\b|\besta noche\b/ },
-  // Present-tense "il fait chaud" / "fait-il froid" / "hace calor" ask how warm
-  // it is now, like English "how hot is it". Future "hará calor mañana" is a
-  // tomorrow question (like "will tomorrow be warm?") and is not matched here.
-  { intent: DAYMARK_INTENTS.current, matches: /\bnow\b|\bright now\b|\bcurrently\b|\btemperature\b|\bhow (?:hot|cold|warm)\b|\bcurrent conditions?\b|\bwhat'?s it like\b|\bwhat is it like\b|\bmaintenant\b|\btemperature\b|\bquel temps\b|\bil fait (?:tres |trop )?(?:chaud|froid|frais|doux)\b|\bfait il (?:chaud|froid|frais|doux)\b|\bahora\b|\btemperatura\b|\bque tiempo\b|\bhace (?:mucho )?(?:calor|frio|fresco)\b/ },
+  // Current conditions. The rule is the union of three groups (see below):
+  // explicit "now"/temperature-feel questions, generic "what's it like"
+  // questions and descriptive temperature/condition words. Present-tense
+  // "il fait chaud" / "fait-il froid" / "hace calor" / "is it cold" ask how
+  // warm it is now; future "hará calor mañana" is a tomorrow question (like
+  // "will tomorrow be warm?") and is not matched here.
+  { intent: DAYMARK_INTENTS.current, matches: new RegExp(`${STRONG_CURRENT.source}|${GENERIC_CURRENT.source}|${DESCRIPTIVE_CURRENT.source}`) },
   { intent: DAYMARK_INTENTS.today, matches: /\btoday\b|\bweather\b|\bforecast\b|\bbriefing\b|\baujourd'?hui\b|\bmeteo\b|\bhoy\b|\btiempo\b|\bpronostico\b/ },
 ];
 
@@ -935,6 +980,37 @@ const OVERVIEW_REQUEST = /\bweather\b|\bforecast\b|\bbriefing\b|\boutlook\b|\bme
 
 function asksForTodayOverview(normalized: string): boolean {
   return EXPLICIT_TODAY.test(normalized) && OVERVIEW_REQUEST.test(normalized);
+}
+
+/*
+ * Drops current conditions when they were selected only by a generic or
+ * descriptive word and the question is scoped to another time (see the
+ * STRONG/GENERIC/DESCRIPTIVE_CURRENT groups). "What's the temperature
+ * tomorrow?" is a tomorrow question, not "now + tomorrow", in every language.
+ */
+function dropScopedCurrent(found: DaymarkIntentId[], normalized: string): void {
+  const index = found.indexOf(DAYMARK_INTENTS.current);
+  if (index === -1 || STRONG_CURRENT.test(normalized)) return;
+  const tomorrow = ruleFor(DAYMARK_INTENTS.tomorrow);
+  const hours = ruleFor(DAYMARK_INTENTS.hours);
+  // Judged per clause: "will it rain this afternoon and what's the
+  // temperature?" still asks for the temperature now in its second clause.
+  const clauses = normalized.split(/\s(?:and|et|y)\s/);
+  const unscoped = clauses.some((clause) => {
+    const generic = GENERIC_CURRENT.test(clause);
+    const descriptive = DESCRIPTIVE_CURRENT.test(clause);
+    if (!generic && !descriptive) return false;
+    const laterScope = tomorrow.test(clause) || hours.test(clause);
+    const todayFrame = generic && !descriptive && EXPLICIT_TODAY.test(clause);
+    return !(laterScope || todayFrame);
+  });
+  if (!unscoped) found.splice(index, 1);
+}
+
+function ruleFor(intent: DaymarkIntentId): RegExp {
+  const rule = TRANSCRIPT_RULES.find((candidate) => candidate.intent === intent);
+  if (!rule) throw new Error(`missing transcript rule for ${intent}`);
+  return rule.matches;
 }
 
 /**
@@ -954,6 +1030,7 @@ export function resolveIntentTranscripts(transcript: string | null | undefined):
   for (const rule of TRANSCRIPT_RULES) {
     if (rule.matches.test(normalized) && !found.includes(rule.intent)) found.push(rule.intent);
   }
+  dropScopedCurrent(found, normalized);
   if (found.length > 1 && !asksForTodayOverview(normalized)) {
     const umbrella = found.indexOf(DAYMARK_INTENTS.today);
     if (umbrella !== -1) found.splice(umbrella, 1);

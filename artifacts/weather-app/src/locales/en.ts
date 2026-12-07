@@ -335,7 +335,7 @@ const en = {
   'intent.wind.unavailable': 'Wind data is unavailable right now.',
   'intent.wind.calm': 'There is very little wind.',
   'intent.wind.base': 'The wind is around {speed} km/h.',
-  'intent.wind.gusts': ' The wind is around {speed} km/h, gusting to {gusts} km/h.',
+  'intent.wind.gusts': 'The wind is around {speed} km/h, gusting to {gusts} km/h.',
   'intent.wind.display': 'Wind {speed} km/h',
   'intent.wind.displayGusts': 'Wind {speed} km/h · gusts {gusts} km/h',
   'intent.wind.displayUnavailable': 'Wind unavailable',

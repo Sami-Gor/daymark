@@ -908,3 +908,80 @@ describe('Spanish and French temperature constructions', () => {
     expect(resolveIntentTranscripts('¿Habrá tormenta?')).toEqual([T.rain]);
   });
 });
+
+describe('current conditions scoped by another time (EN/FR/ES equivalents)', () => {
+  const T = DAYMARK_INTENTS;
+  it.each([
+    ["What's the temperature tomorrow?", [T.tomorrow]],
+    ['Quelle sera la température demain ?', [T.tomorrow]],
+    ['¿Cuál será la temperatura mañana?', [T.tomorrow]],
+    ['Quel temps fera-t-il demain ?', [T.tomorrow]],
+    ['¿Qué tiempo hará mañana?', [T.tomorrow]],
+    ["What's it like over the next few hours?", [T.hours]],
+    ['Quel temps pour les prochaines heures ?', [T.hours]],
+    ['¿Qué tiempo hará en las próximas horas?', [T.hours]],
+    ["What's the temperature this afternoon?", [T.hours]],
+  ])('%s', (text, intents) => {
+    expect(resolveIntentTranscripts(text)).toEqual(intents);
+  });
+
+  it('a generic "what is the weather" frame with an explicit today is the today overview', () => {
+    expect(resolveIntentTranscripts("What's the weather today?")).toEqual([T.today]);
+    expect(resolveIntentTranscripts("Quel temps fait-il aujourd'hui ?")).toEqual([T.today]);
+    expect(resolveIntentTranscripts('¿Qué tiempo hace hoy?')).toEqual([T.today]);
+    // With no other scope it still asks about now.
+    expect(resolveIntentTranscripts('Quel temps fait-il ?')).toEqual([T.current]);
+    expect(resolveIntentTranscripts('¿Qué tiempo hace?')).toEqual([T.current]);
+  });
+
+  it('explicit "now" keeps current conditions next to another scope', () => {
+    expect(resolveIntentTranscripts("What's the temperature now and tomorrow?")).toEqual([T.tomorrow, T.current]);
+    expect(resolveIntentTranscripts('Quelle température fait-il maintenant ?')).toEqual([T.current]);
+  });
+
+  it('is judged per clause (PROPOSED-200 U194 keeps current)', () => {
+    expect(resolveIntentTranscripts("Will it rain this afternoon and what's the temperature?"))
+      .toEqual([T.rain, T.hours, T.current]);
+  });
+
+  it('recognises present-tense temperature and condition questions in all three languages', () => {
+    expect(resolveIntentTranscripts('Is it cold this morning?')).toEqual([T.current]);
+    expect(resolveIntentTranscripts('Is it foggy?')).toEqual([T.current]);
+    expect(resolveIntentTranscripts('Y a-t-il du brouillard ?')).toEqual([T.current]);
+    expect(resolveIntentTranscripts('¿Hay niebla?')).toEqual([T.current]);
+    expect(resolveIntentTranscripts('Will it be foggy tomorrow?')).toEqual([T.tomorrow]);
+  });
+
+  it('French "rafales" are gusts', () => {
+    expect(resolveIntentTranscripts('Y a-t-il des rafales ?')).toEqual([T.wind]);
+  });
+});
+
+describe('compound answers with the explicit today overview', () => {
+  const T = DAYMARK_INTENTS;
+  it.each(['en', 'fr', 'es'])('leads with the briefing and never repeats a sentence (%s)', (locale) => {
+    const intents = [T.rain, T.wind, T.today];
+    const response = getCombinedIntentResponse(intents, buildWeather(), { locale, locationName: 'London', now: FIXTURE_NOW });
+    const briefing = getIntentResponse(T.today, buildWeather(), { locale, locationName: 'London', now: FIXTURE_NOW });
+    const wind = getIntentResponse(T.wind, buildWeather(), { locale, locationName: 'London', now: FIXTURE_NOW });
+    expect(response.spokenText.startsWith(briefing.spokenText)).toBe(true);
+    expect(response.spokenText).toContain(wind.spokenText);
+    const sentences = response.spokenText.split(/(?<=[.!?])\s+/);
+    expect(new Set(sentences).size).toBe(sentences.length);
+    expect(response.intents).toEqual(intents);
+    expect((response.data?.responses as unknown[]).length).toBe(3);
+  });
+
+  it('still answers the subject when the briefing leaves it out (no rain expected)', () => {
+    const dry = buildWeather({ hourly: { ...DEFAULT_HOURLY, precipitation_probability: DEFAULT_HOURLY.precipitation_probability.map(() => 0) } });
+    const response = getCombinedIntentResponse([T.rain, T.today], dry, { locale: 'en', now: FIXTURE_NOW });
+    expect(response.spokenText).toContain("Rain isn't expected for the rest of today.");
+  });
+
+  it('spoken wind copy has no leading space', () => {
+    for (const locale of ['en', 'fr', 'es']) {
+      const response = getIntentResponse(T.wind, buildWeather(), { locale, now: FIXTURE_NOW });
+      expect(response.spokenText).toBe(response.spokenText.trim());
+    }
+  });
+});
