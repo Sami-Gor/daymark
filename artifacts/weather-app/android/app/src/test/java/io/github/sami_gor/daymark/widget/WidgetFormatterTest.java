@@ -274,4 +274,15 @@ public class WidgetFormatterTest {
         }
         throw new AssertionError("Missing " + relative + " from " + cwd.toAbsolutePath());
     }
+
+    @Test
+    public void schedulesTheRedrawJustAfterTheTwoHourBoundary() {
+        long fetchedAt = 1_700_000_000_000L;
+        long refreshAt = WidgetFormatter.refreshAt(fetchedAt);
+
+        assertEquals(0L, WidgetFormatter.refreshAt(0L));
+        assertEquals(fetchedAt + WidgetFormatter.STALE_AFTER_MS + 1L, refreshAt);
+        assertEquals(WidgetFormatter.Freshness.FRESH, WidgetFormatter.freshness(fetchedAt, refreshAt - 1L));
+        assertEquals(WidgetFormatter.Freshness.STALE, WidgetFormatter.freshness(fetchedAt, refreshAt));
+    }
 }

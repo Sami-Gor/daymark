@@ -1,5 +1,6 @@
 package io.github.sami_gor.daymark.widget;
 
+import android.app.AlarmManager;
 import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProvider;
@@ -24,6 +25,9 @@ import java.util.Locale;
  * and does not contact a weather service.
  */
 public final class WeatherWidgetProvider extends AppWidgetProvider {
+    public static final String ACTION_REFRESH = "io.github.sami_gor.daymark.widget.ACTION_REFRESH";
+    private static final int REFRESH_REQUEST_CODE = 0x5747;
+
     private static final int[] ROW_IDS = {
             R.id.widget_stat_row_0,
             R.id.widget_stat_row_1,
@@ -74,6 +78,24 @@ public final class WeatherWidgetProvider extends AppWidgetProvider {
         for (int appWidgetId : appWidgetIds) {
             updateWidget(context, manager, appWidgetId);
         }
+        scheduleRefresh(context);
+    }
+
+    @Override
+    public void onEnabled(Context context) {
+        scheduleRefresh(context);
+    }
+
+    @Override
+    public void onReceive(Context context, Intent intent) {
+        String action = intent == null ? null : intent.getAction();
+        if (ACTION_REFRESH.equals(action)) {
+            // Render the cached snapshot again at the freshness boundary. This
+            // path never fetches weather or asks for location.
+            updateAll(context);
+            return;
+        }
+        super.onReceive(context, intent);
     }
 
     @Override
@@ -89,12 +111,14 @@ public final class WeatherWidgetProvider extends AppWidgetProvider {
         }
         if (!hasWidgets(context)) {
             WidgetWeatherStore.clear(context);
+            cancelRefresh(context);
         }
     }
 
     @Override
     public void onDisabled(Context context) {
         WidgetWeatherStore.clear(context);
+        cancelRefresh(context);
     }
 
     public static boolean hasWidgets(Context context) {
@@ -114,6 +138,52 @@ public final class WeatherWidgetProvider extends AppWidgetProvider {
         for (int id : ids) {
             updateWidget(context, manager, id);
         }
+        scheduleRefresh(context);
+    }
+
+    /**
+     * Schedule one cached-data redraw at the two-hour freshness boundary.
+     * No network work is performed. If the saved snapshot is already stale,
+     * the redraw has already happened and no repeating alarm is left behind.
+     */
+    public static void scheduleRefresh(Context context) {
+        AlarmManager alarms = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+        if (alarms == null) {
+            return;
+        }
+        PendingIntent pending = refreshPendingIntent(context);
+        WidgetWeather weather = WidgetWeatherStore.load(context);
+        long refreshAt = weather == null ? 0L : WidgetFormatter.refreshAt(weather.fetchedAt);
+        long now = System.currentTimeMillis();
+        if (refreshAt <= now) {
+            alarms.cancel(pending);
+            pending.cancel();
+            return;
+        }
+        // Inexact-but-doze-safe: no SCHEDULE_EXACT_ALARM permission is needed,
+        // and this is a display freshness refresh rather than a time-critical
+        // user action.
+        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, refreshAt, pending);
+    }
+
+    public static void cancelRefresh(Context context) {
+        AlarmManager alarms = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+        if (alarms == null) {
+            return;
+        }
+        PendingIntent pending = refreshPendingIntent(context);
+        alarms.cancel(pending);
+        pending.cancel();
+    }
+
+    private static PendingIntent refreshPendingIntent(Context context) {
+        Intent refresh = new Intent(context, WeatherWidgetProvider.class);
+        refresh.setAction(ACTION_REFRESH);
+        return PendingIntent.getBroadcast(
+                context,
+                REFRESH_REQUEST_CODE,
+                refresh,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
     public static void updateWidget(Context context, AppWidgetManager manager, int appWidgetId) {

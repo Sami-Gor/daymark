@@ -104,18 +104,21 @@ describe('intent vocabulary', () => {
       today: 'daymark.today',
       current: 'daymark.current',
       rain: 'daymark.rain',
+      snow: 'daymark.snow',
       wind: 'daymark.wind',
       uv: 'daymark.uv',
       airQuality: 'daymark.air_quality',
       alerts: 'daymark.alerts',
       hours: 'daymark.hours',
       tomorrow: 'daymark.tomorrow',
+      weekday: 'daymark.weekday',
     });
   });
 
   it('resolves canonical commands deterministically', () => {
     expect(resolveIntentCommand('today')).toBe(DAYMARK_INTENTS.today);
     expect(resolveIntentCommand(' RAIN ')).toBe(DAYMARK_INTENTS.rain);
+    expect(resolveIntentCommand('snow')).toBe(DAYMARK_INTENTS.snow);
     expect(resolveIntentCommand('uv')).toBe(DAYMARK_INTENTS.uv);
     expect(resolveIntentCommand('air-quality')).toBe(DAYMARK_INTENTS.airQuality);
     expect(resolveIntentCommand('air_quality')).toBe(DAYMARK_INTENTS.airQuality);
@@ -129,7 +132,7 @@ describe('intent vocabulary', () => {
   it('maps intents to future deep-link values', () => {
     expect(getIntentQueryValue(DAYMARK_INTENTS.airQuality)).toBe('air-quality');
     expect(Object.values(INTENT_QUERY_VALUES)).toEqual([
-      'today', 'current', 'rain', 'wind', 'uv', 'air-quality', 'alerts', 'hours', 'tomorrow',
+      'today', 'current', 'rain', 'snow', 'wind', 'uv', 'air-quality', 'alerts', 'hours', 'tomorrow', 'weekday',
     ]);
   });
 

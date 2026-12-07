@@ -82,6 +82,26 @@ public final class WidgetFormatter {
         return new RelativeAge(RelativeAge.Unit.HOURS, shown);
     }
 
+    /**
+     * First instant at which the saved forecast becomes stale. The one
+     * millisecond offset makes the scheduled redraw land after the boundary,
+     * matching freshness()'s strictly-greater-than rule.
+     */
+    public static long refreshAt(long fetchedAt) {
+        if (fetchedAt <= 0L) {
+            return 0L;
+        }
+        return fetchedAt + STALE_AFTER_MS + 1L;
+    }
+
+    public static String clockTime(long fetchedAt) {
+        if (fetchedAt <= 0L) {
+            return "";
+        }
+        java.text.SimpleDateFormat format = new java.text.SimpleDateFormat("HH:mm", Locale.getDefault());
+        return format.format(new java.util.Date(fetchedAt));
+    }
+
     public static String temperature(Double celsius, String unit) {
         if (celsius == null || !Double.isFinite(celsius)) {
             return "—";
