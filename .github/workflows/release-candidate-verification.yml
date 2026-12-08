@@ -339,9 +339,34 @@ jobs:
       # below to be able to prove they ship.
       - name: Fetch Kokoro model assets
         run: android/kokoro-poc/scripts/fetch-kokoro-assets.sh
+      # fetch-kokoro-assets.sh downloads the model and voices only.
+      # libkokoro_jni.so is gitignored and has to be compiled here, or the
+      # packaged-Kokoro gate below fails closed (correctly) and no shippable
+      # artifact can be produced. Same toolchain and pins as local release
+      # builds: Rust 1.98.1 for aarch64-linux-android, NDK 29.0.14206865.
+      - name: Install Rust 1.98.1 for aarch64-linux-android
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.98.1 --profile minimal --target aarch64-linux-android
+          rustup override set 1.98.1
+          rustc -V
+      - name: Install Android NDK 29.0.14206865
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          yes | "$sdk/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.14206865" >/dev/null
+          echo "ANDROID_NDK_HOME=$sdk/ndk/29.0.14206865" >> "$GITHUB_ENV"
+      - name: Build Kokoro JNI from source
+        run: android/kokoro-poc/scripts/build-kokoro-android.sh
       - name: Android debug APK and AAB
         working-directory: artifacts/weather-app/android
         run: ./gradlew --no-daemon :app:assembleDebug :app:bundleDebug
+      # The directive's deliverable is the *unsigned release* pair. No keystore
+      # is present in CI, so this produces app-release-unsigned.apk and
+      # app-release.aab - the bytes a later signing step consumes.
+      - name: Android unsigned release APK and AAB
+        working-directory: artifacts/weather-app/android
+        run: ./gradlew --no-daemon :app:assembleRelease :app:bundleRelease
       # APK: AGP output-metadata.json (JSON, both fields, exact).
       # AAB: base/manifest/AndroidManifest.xml decoded as the aapt2 protobuf it
       # is, with the android namespace checked and both versionName and
@@ -377,7 +402,7 @@ jobs:
             --android-dir artifacts/weather-app/android \
             --out-dir "$out" \
             --commit-sha "${{ inputs.candidate_sha }}" \
-            --gradle-tasks ':app:assembleDebug :app:bundleDebug :app:lintDebug'
+            --gradle-tasks ':app:assembleDebug :app:bundleDebug :app:assembleRelease :app:bundleRelease :app:lintDebug'
           echo "staged into $out"
 
       # Without these uploads the APK/AAB die with the runner and
