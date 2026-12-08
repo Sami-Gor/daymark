@@ -1,12 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Android 12+ (targetSdk >= 31) ignores android:allowBackup="false" for
-  device-to-device transfer. Daymark keeps no account or history and its only
-  app data is on-device state (WebView localStorage, widget forecast snapshot,
-  widget statistic choices, the microphone-requested flag) plus model copies
-  re-materialised from APK assets. Exclude every domain from both cloud backup
-  and device-to-device transfer so the declared no-backup intent also holds on
-  Android 12+.
+  Daymark backup exclusions — ANDROID 12+ (API 31+) FORMAT.
+
+  This file backs android:dataExtractionRules. It is read only when the app
+  runs on Android 12 (API 31) or higher; on Android 11 and lower that attribute
+  is ignored and the framework falls back to android:fullBackupContent
+  (res/xml/backup_rules.xml).
+
+  Why both mechanisms are declared:
+  - android:allowBackup="false" alone is not sufficient on API 31+. Google
+    documents that on devices from some manufacturers it disables cloud
+    backup/restore but does NOT disable device-to-device (D2D) transfer.
+  - Each section below controls one transfer mode independently. A mode with no
+    section is transferred in full, so cloud-backup and device-transfer must
+    each be listed explicitly.
+
+  cross-platform-transfer is deliberately NOT declared: that element is an
+  Android 16 QPR2 (API 36.1) addition and this app compiles against API 36.
+  Revisit if targetSdk/compileSdk moves to 36.1+.
+
+  Daymark stores only display/app-state preferences (daymark.locale,
+  daymark.unit, daymark.permissions/microphone-requested) plus one widget
+  forecast snapshot, and copies the bundled Kokoro model/voices (about 93 MB)
+  into app-private storage on first narration. None of that is worth carrying
+  to a new device, and none of it should be uploaded off-device.
 -->
 <data-extraction-rules>
     <cloud-backup>
@@ -15,6 +32,10 @@
         <exclude domain="database" path="." />
         <exclude domain="sharedpref" path="." />
         <exclude domain="external" path="." />
+        <exclude domain="device_root" path="." />
+        <exclude domain="device_file" path="." />
+        <exclude domain="device_database" path="." />
+        <exclude domain="device_sharedpref" path="." />
     </cloud-backup>
     <device-transfer>
         <exclude domain="root" path="." />
@@ -22,5 +43,9 @@
         <exclude domain="database" path="." />
         <exclude domain="sharedpref" path="." />
         <exclude domain="external" path="." />
+        <exclude domain="device_root" path="." />
+        <exclude domain="device_file" path="." />
+        <exclude domain="device_database" path="." />
+        <exclude domain="device_sharedpref" path="." />
     </device-transfer>
 </data-extraction-rules>

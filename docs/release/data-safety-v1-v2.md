@@ -178,6 +178,44 @@ new Android bundle must be built from the approved policy source before release;
 no rebuild was performed in this audit. The AAB is debug-signed and cannot
 verify the production signing path.
 
+### V2.5.0 speech and backup reconciliation (phase 1, 2026-12-08)
+
+Added after the audit above, against the 2.5.0 tree and decision OD-3
+(English-only narration; French/Spanish deferred to 2.5.1).
+
+**Voice data flow, restated precisely.**
+
+| Flow | Transmitted off device? | Evidence |
+|---|---|---|
+| Raw microphone audio (Ask Daymark) | No. Captured in memory by `AudioSpeechCaptureDevice`, consumed in-process by sherpa-onnx | Source + `speech-privacy.test.ts` + `network-boundary.test.ts`; **no packet capture** |
+| Recognition transcript | Not as a transcript. Held in memory, normalised, used for intent matching | Same; `speech-privacy.test.ts` forbids network clients and storage in the speech path |
+| Place name spoken in a question | **Yes, as text.** `resolveSpokenPlace()` → `searchPlaces()` → `geocoding-api.open-meteo.com` | `weather-intents.ts`, `spoken-weather.ts`, `weather.ts` |
+| Narration text (English) | No. Synthesised on device by Kokoro; audio played through `AudioTrack` | `KokoroLocalTtsEngine`, `DaymarkVoicePlugin` |
+| Kokoro model/voice assets | No runtime download; packaged in the APK/AAB | `fetch-kokoro-assets.sh`, `verify-narration-package.mjs` |
+| Parakeet model | Downloaded once by **Google Play** as an install-time asset pack, not by Daymark | `app/build.gradle` (`assetPacks = [":parakeet-assets"]`) |
+
+The spoken-place-name row is the one disclosure gap that phase 1 closes: the
+policy already described typed search going to geocoding, but not that a
+*spoken* place name takes the same route. The in-app pages now state it in EN,
+FR and ES, and give the user a choice (ask about the displayed place) that
+avoids the lookup.
+
+**Backup and device transfer.** The manifest declares `allowBackup="false"`
+plus `fullBackupContent` (API 29–30) and `dataExtractionRules` (API 31+), both
+excluding every domain for cloud backup and D2D transfer. Recommended Data
+safety interpretation: the values above do **not** travel to another device via
+Android backup/D2D, so no backup-transfer collection applies. This is a
+declaration on the device, not a Play Console change (see the recommendation
+list in §3.1).
+
+**Narration language status — open defect.** `daymark-voice/build.gradle`
+compiles `MULTILINGUAL_NARRATION = true` for both `debug` and `release`. 2.5.0
+must ship English-only, so the `release` value needs to be `false`. Until then
+the compiled behaviour (fr/es narration available) and the policy text (fr/es
+unavailable) **disagree**. The file is owned by the voice/Android change, not
+this one; see `docs/release/v2.5-offline-multilingual-narration.md` "Release
+status reconciliation".
+
 ## 3. V2 Data Safety decision record
 
 Play’s “collect” definition is transmission of data from the app off-device,
@@ -233,6 +271,29 @@ geographic coordinates and are deleted after 90 days. Daymark does not control
 those logs. The provider’s own statement that it does not share data with third
 parties does not turn Daymark’s transfer to Open-Meteo into a service-provider
 transfer under Play’s definition. No one contacted Open-Meteo.
+
+### 3.1 Recommendations for the Data safety form (not applied)
+
+**No Play Console access exists for this pass: no credentials were available,
+nothing was opened, and no form field was changed.** Everything below is a
+recommendation for whoever holds Console access. Do not read this section as a
+record of a Console change.
+
+| # | Recommendation | Why | Confidence |
+|---|---|---|---|
+| 1 | Keep **Voice or sound recordings = No collected / No shared** for the V2.5.0 artifact | Audio is captured in memory and recognised in-process; recorded as source + automated-test evidence, no packet capture | Medium-high; consider stating the evidence basis in the form's internal notes |
+| 2 | Do **not** add a new data type for spoken place names | The place name is text sent to the same geocoding endpoint already declared as *In-app search history*; declaring it twice would double-count one flow | High |
+| 3 | Keep *In-app search history* as collected-and-shared, optional, app functionality | Unchanged by the voice work: typed and spoken place names take the same route | High |
+| 4 | Do **not** add a backup/transfer data type | Manifest declares `allowBackup="false"` + all-domain exclusions for cloud backup and D2D (API 29–30 via `fullBackupContent`, 31+ via `dataExtractionRules`) | High on declaration; verify in the built AAB's merged manifest before submission |
+| 5 | Re-check *Encryption in transit* against the version-sum rule, not per-release | V1 remains distributed while V2.5.0 ships; a global "Yes" is still unsupported | High |
+| 6 | Resolve the IP-address/provider-receipt question with Play/legal, not by guessing | Unchanged from the audit above | Unresolved |
+| 7 | If a Data safety answer must describe narration, describe it as on-device processing with no collection | Kokoro synthesis is local; narration text is not transmitted | High |
+| 8 | Do not submit the form until the `MULTILINGUAL_NARRATION` release flag is `false` | Otherwise the shipped artifact offers fr/es narration while the policy says it does not — the form and the policy would both misdescribe the build | Blocking |
+
+Item 8 is the only item in this table that changes a *submission blocker*:
+until the voice module's release build flag is flipped, the compiled behaviour,
+the in-app policy and OD-3 disagree, and the mismatch is in the shipped APK, not
+just in documentation.
 
 ## 4. V1 audit and combined-version declaration
 

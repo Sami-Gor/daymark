@@ -5,8 +5,24 @@ third-party components listed below, each under its own licence. None of them
 is relicensed by the MIT licence.
 
 The table records what is redistributed in which build. "V2 Android builds"
-means the Android app produced from this branch (release and debug); French
-and Spanish narration voices are included in the production release.
+means the Android app produced from this branch (release and debug).
+
+Two different questions are kept apart on purpose, because the answer differs
+for the 2.5.0 release:
+
+- **Redistributed?** Yes. `fetch-kokoro-assets.sh` downloads `bm_fable.bin`,
+  `ff_siwis.bin` and `em_alex.bin` unconditionally and
+  `verify-narration-package.mjs` requires all three with pinned SHA-256, so the
+  French and Spanish voice files are in the app package and their attribution
+  is required.
+- **Presented in the UI?** 2.5.0 is English-only (decision OD-3); French and
+  Spanish narration is deferred to 2.5.1. The licence obligations above do not
+  depend on that flag, so this notice does not change with it.
+
+This table is an inventory of licences, not a statement about which languages
+a given build speaks. Language availability is stated in the in-app privacy
+policy (`/privacy`, `/fr/privacy`, `/es/privacy`) and in
+`MULTILINGUAL-VOICE-NOTICE.txt`.
 
 ## Packaged with the app
 
