@@ -341,13 +341,25 @@ export function normalizeNarrationText(
 
   const locale = base;
   const protectedDates: string[] = [];
-  let result = protectDates(text, locale, options.dateFormat, protectedDates);
+  // The French/Spanish phonemiser adapter fails closed on symbols outside the
+  // Kokoro vocabulary, which would fail the whole utterance. Spanish opening
+  // marks and French guillemets carry no sound: drop them before synthesis.
+  const unvoiced = text.replace(/[¿¡]/g, '').replace(/«\s*|\s*»/g, '');
+  let result = protectDates(unvoiced, locale, options.dateFormat, protectedDates);
 
   result = result.replace(/(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)/g, (_raw, hourText, minuteText) => {
     const hour = Number(hourText);
     const minute = Number(minuteText);
     return locale === 'fr' ? frenchTime(hour, minute) : spanishTime(hour, minute);
   });
+
+  if (locale === 'fr') {
+    // French clock times as the app formats them ("17 h", "17 h 30", with a
+    // narrow no-break space): read "h" as "heures", never as the letter.
+    result = result.replace(/(?<![\d\w])([01]?\d|2[0-3])\s?h(?:\s?([0-5]\d))?(?![\w/])/g, (_raw, hourText: string, minuteText?: string) => (
+      frenchTime(Number(hourText), minuteText ? Number(minuteText) : 0)
+    ));
+  }
 
   result = result
     .replace(/\s*\bkm\s*\/\s*h\b/gi, locale === 'fr' ? ' kilomètres par heure' : ' kilómetros por hora')

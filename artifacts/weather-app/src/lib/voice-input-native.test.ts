@@ -119,7 +119,7 @@ describe('createParakeetRecognitionController', () => {
     expect(native.start).toHaveBeenCalledWith({ sessionId: 1, lang: 'fr-FR' });
     events.result[0]?.({ sessionId: 1, transcript: 'Quel temps fera-t-il ?' });
 
-    expect(onResult).toHaveBeenCalledWith('Quel temps fera-t-il ?');
+    expect(onResult).toHaveBeenCalledWith('Quel temps fera-t-il ?', 'fr-FR');
     expect(onEnd).toHaveBeenCalledTimes(1);
     expect(onError).not.toHaveBeenCalled();
     expect(controller.isListening()).toBe(false);
@@ -202,7 +202,7 @@ describe('createParakeetRecognitionController', () => {
     expect(onError).not.toHaveBeenCalled();
     events.result[0]?.({ sessionId: 1, transcript: 'a long utterance' });
 
-    expect(onResult).toHaveBeenCalledWith('a long utterance');
+    expect(onResult).toHaveBeenCalledWith('a long utterance', 'en-GB');
     expect(onError).not.toHaveBeenCalled();
     expect(controller.isListening()).toBe(false);
   });
@@ -579,7 +579,7 @@ describe('createParakeetRecognitionController', () => {
     events.started[0]?.({ sessionId: 2 });
     events.result[0]?.({ sessionId: 2, transcript: 'after the timeout' });
 
-    expect(onResult).toHaveBeenCalledWith('after the timeout');
+    expect(onResult).toHaveBeenCalledWith('after the timeout', 'en-GB');
     expect(controller.isListening()).toBe(false);
   });
 

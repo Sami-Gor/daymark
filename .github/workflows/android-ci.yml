@@ -25,6 +25,9 @@ on:
       # The native runtime and Parakeet model are fetched, not committed, so
       # a change to a fetch script or its pinned URL/checksum must rebuild.
       - 'android/kokoro-poc/scripts/**'
+      # Kokoro JNI sources, lockfile and G2P patches are built in CI too.
+      - 'android/kokoro-poc/rust/**'
+      - 'android/kokoro-poc/patches/**'
       - 'pnpm-lock.yaml'
       - '.github/workflows/android-ci.yml'
 
@@ -39,7 +42,7 @@ jobs:
   android:
     name: android
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
       actions: write
@@ -51,7 +54,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: '24.22.1'  # pinned: same Node as the reproducible local release build
           cache: pnpm
 
       # Capacitor 8's Android modules compile with Java 21.
@@ -59,7 +62,7 @@ jobs:
         uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '21.0.13.1+2'  # pinned Temurin, same JDK as the local release build
 
       - name: Install (frozen lockfile)
         run: pnpm install --frozen-lockfile
@@ -139,9 +142,53 @@ jobs:
       - name: Fetch Parakeet model assets
         run: android/kokoro-poc/scripts/fetch-parakeet-assets.sh
 
+      # Offline narration: Kokoro model and voices are pinned to an immutable
+      # Hugging Face revision and SHA-256, and libkokoro_jni.so is compiled
+      # from source here (pinned pguso/kokoro commit + Daymark patches +
+      # Cargo.lock) with the same Rust and NDK as local release builds.
+      # Without these steps the packaged app has no narration engine.
+      - name: Fetch Kokoro model and voices
+        run: android/kokoro-poc/scripts/fetch-kokoro-assets.sh
+
+      - name: Install Rust 1.98.1 for aarch64-linux-android
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.98.1 --profile minimal --target aarch64-linux-android
+          rustup override set 1.98.1
+          rustc -V
+
+      - name: Install Android NDK 29.0.14206865
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          yes | "$sdk/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.14206865" >/dev/null
+          echo "ANDROID_NDK_HOME=$sdk/ndk/29.0.14206865" >> "$GITHUB_ENV"
+
+      - name: Build Kokoro JNI from source
+        run: android/kokoro-poc/scripts/build-kokoro-android.sh
+
+      - name: Record Kokoro JNI identity
+        run: |
+          sha256sum artifacts/weather-app/android/daymark-voice/src/main/jniLibs/arm64-v8a/*.so \
+            artifacts/weather-app/android/daymark-voice/src/main/assets/kokoro/*
+
       - name: Android debug APK and AAB
         working-directory: artifacts/weather-app/android
         run: ./gradlew --no-daemon :app:assembleDebug :app:bundleDebug
+
+      # Unsigned release outputs (no keystore.properties in CI). These are the
+      # bytes a local reproducible build must match before signing.
+      - name: Android unsigned release APK and AAB
+        working-directory: artifacts/weather-app/android
+        run: ./gradlew --no-daemon :app:assembleRelease :app:bundleRelease
+
+      - name: Verify narration payload and record release identity
+        run: |
+          set -euo pipefail
+          out=artifacts/weather-app/android/app/build/outputs
+          node artifacts/weather-app/android/scripts/verify-narration-package.mjs "$out/apk/release/app-release-unsigned.apk"
+          node artifacts/weather-app/android/scripts/verify-narration-package.mjs "$out/bundle/release/app-release.aab"
+          sha256sum "$out/apk/release/app-release-unsigned.apk" "$out/bundle/release/app-release.aab" | tee release-sha256.txt
 
       # Keep the debug APK downloadable for device checks. This is the standard
       # debug build, not a release package.

@@ -65,7 +65,7 @@ cd artifacts/weather-app/android
 # For a signed production bundle, use :app:bundleRelease with the release keystore config.
 ```
 
-`android/kokoro-poc/.build/`, `android/.cargo/`, the fetched assets and the
+`android/kokoro-poc/.build/`, `android/kokoro-poc/rust/.build/`, `android/.cargo/`, the fetched assets and the
 generated `jniLibs/` are gitignored; the scripts reproduce them.
 
 The scripts populate two shells: the original TWA test app (`android/app`) and

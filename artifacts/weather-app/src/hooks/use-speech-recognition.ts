@@ -8,7 +8,7 @@ import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 
 type RecognitionHandlers = {
   onStart?: () => void;
-  onResult?: (transcript: string) => void;
+  onResult?: (transcript: string, lang: string) => void;
   onError?: (code: string) => void;
   onEnd?: () => void;
   onCaptureLimit?: () => void;
@@ -114,7 +114,7 @@ export function useSpeechRecognition() {
     };
   }, [controller]);
 
-  const start = useCallback((options: { onTranscript?: (transcript: string) => void; onCaptureLimit?: () => void; lang?: string; locale?: Locale } = {}) => {
+  const start = useCallback((options: { onTranscript?: (transcript: string, lang: string) => void; onCaptureLimit?: () => void; lang?: string; locale?: Locale } = {}) => {
     setError('');
     setErrorCode('');
     if (!controller || !supported) {
@@ -124,7 +124,7 @@ export function useSpeechRecognition() {
     }
     const started = controller.start({
       onStart: () => setIsListening(true),
-      onResult: (transcript) => options.onTranscript?.(transcript),
+      onResult: (transcript, lang) => options.onTranscript?.(transcript, lang),
       onError: (code) => {
         setIsListening(false);
         setErrorCode(code);

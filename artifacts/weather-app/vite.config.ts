@@ -20,12 +20,18 @@ function swPrecache(): PluginOption {
       if (!fs.existsSync(swPath) || !fs.existsSync(assetsDir)) return;
       const assets = fs
         .readdirSync(assetsDir)
-        .filter((file) => /\.(js|css)$/.test(file))
+        // Skip macOS AppleDouble sidecars (._name) that exFAT/SMB volumes
+        // create next to every file; precaching them breaks SW install.
+        .filter((file) => !file.startsWith('._') && /\.(js|css)$/.test(file))
+        .sort()
         .map((file) => `./assets/${file}`);
       const source = fs.readFileSync(swPath, 'utf8').replace(
         '"__PRECACHE_ASSETS__"',
         JSON.stringify(['./index.html', ...assets]),
       );
+      if (source.includes('"__PRECACHE_ASSETS__"')) {
+        throw new Error('sw.js precache placeholder was not replaced');
+      }
       fs.writeFileSync(swPath, source);
     },
   };

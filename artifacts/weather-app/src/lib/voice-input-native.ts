@@ -1,9 +1,15 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { classifyNativeStartFailure, normalizeRecognitionErrorCode } from './recognition-errors';
+import { resolveLocale, SPEECH_LANGS } from './i18n';
 
 export type OnDeviceRecognitionHandlers = {
   onStart?: () => void;
-  onResult?: (transcript: string) => void;
+  /**
+   * The terminal transcript and the recognition locale it was captured for
+   * (en-GB, fr-FR or es-ES). The locale is the one this session requested,
+   * confirmed by the native result when the plugin reports it.
+   */
+  onResult?: (transcript: string, lang: string) => void;
   onError?: (code: string) => void;
   onEnd?: () => void;
   /**
@@ -14,7 +20,17 @@ export type OnDeviceRecognitionHandlers = {
   onCaptureLimit?: () => void;
 };
 
-type NativeResult = { sessionId: number; transcript: string };
+/** `lang` is additive: the native session's canonical recognition locale. */
+type NativeResult = { sessionId: number; transcript: string; lang?: string };
+
+/**
+ * The recognition locale for a requested tag: one of the supported
+ * SPEECH_LANGS (en-GB, fr-FR, es-ES). A missing or unsupported tag falls back
+ * to English, exactly like the interface locale does.
+ */
+export function toRecognitionLang(lang?: string | null): string {
+  return SPEECH_LANGS[resolveLocale(lang ?? '')];
+}
 /**
  * A terminal native error.
  *
@@ -90,6 +106,7 @@ export function createParakeetRecognitionController(): ParakeetRecognitionContro
   let sessionSequence = 0;
   let activeSessionId: number | null = null;
   let activeHandlers: OnDeviceRecognitionHandlers | null = null;
+  let activeLang = SPEECH_LANGS.en;
   let recognitionTimeout: ReturnType<typeof setTimeout> | null = null;
   const listeners: PluginListenerHandle[] = [];
 
@@ -130,7 +147,16 @@ export function createParakeetRecognitionController(): ParakeetRecognitionContro
           NativeRecognizer.addListener('result', (event) => {
             if (!handlesEvent(event.sessionId)) return;
             const handlers = activeHandlers;
-            if (event.transcript) handlers?.onResult?.(event.transcript);
+            const requested = activeLang;
+            const reported = typeof event.lang === 'string' && event.lang.trim() ? event.lang.trim() : requested;
+            if (reported !== requested) {
+              // The native session was not captured for the locale this
+              // session asked for: never answer it in the wrong language.
+              const mismatched = detachSession(event.sessionId);
+              mismatched?.onError?.('language-mismatch');
+              return;
+            }
+            if (event.transcript) handlers?.onResult?.(event.transcript, requested);
             const finished = detachSession(event.sessionId);
             finished?.onEnd?.();
           }),
@@ -241,10 +267,11 @@ export function createParakeetRecognitionController(): ParakeetRecognitionContro
       const sessionId = ++sessionSequence;
       activeSessionId = sessionId;
       activeHandlers = handlers;
+      activeLang = toRecognitionLang(lang?.trim());
       // No timer yet: the native plugin may be waiting for the user to answer
       // the permission prompt. The capture watchdog starts on the native
       // `started` event and the decode watchdog starts on `captureEnd`.
-      void NativeRecognizer.start({ sessionId, lang: lang?.trim() || 'en-GB' }).catch((error: unknown) => {
+      void NativeRecognizer.start({ sessionId, lang: activeLang }).catch((error: unknown) => {
         if (!handlesEvent(sessionId)) return;
         const finished = detachSession(sessionId);
         const message = error instanceof Error ? error.message : String(error ?? '');

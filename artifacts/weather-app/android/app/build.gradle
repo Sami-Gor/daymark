@@ -12,8 +12,12 @@ android {
         applicationId (project.findProperty("daymarkApplicationId") ?: "io.github.sami_gor.daymark")
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 4
-        versionName "2.2.0"
+        // PROPOSED for V2.5, PENDING SAMI'S CONFIRMATION (release/v25-candidate
+        // only). Highest versionCode in any Daymark ref is 4 (2.2.0, documented
+        // as prepared but not uploaded); 5 is valid whether or not 4 reached
+        // Play. Confirm against Play Console before signing/uploading.
+        versionCode 5
+        versionName "2.5.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         // The shipped native stack is arm64-only: Kokoro JNI is arm64-only, and
         // the prebuilt sherpa AAR otherwise contributes armeabi-v7a/x86/x86_64
