@@ -4,9 +4,14 @@ This module pins a locally rebuilt sherpa-onnx 1.13.8 Android runtime containing
 the joiner-width validation for **CVE-2026-108954 / GHSA-f5q5-vp8g-wh4x**
 (patch 0001) and the reviewed F1/F3 NeMo encoder-output validation (patch 0002).
 
-**Review state:** the tracked AAR in this branch is the adopted candidate
-produced by hosted workflow run 45437788615 (2026-11-24, head commit
-`dedb85b`) and adopted on `security/p0-phase2-adoption` as commit candidate.
+**Review state:** the tracked AAR in this branch is the TTS=OFF (ASR-only)
+rebuild of the adopted candidate produced by hosted workflow run 45437788615
+(2026-11-24, head commit `dedb85b`, adopted on `security/p0-phase2-adoption`).
+The patch chain, source commit, NDK and ONNX Runtime are unchanged; only
+`SHERPA_ONNX_ENABLE_TTS` changed, which is what removes the eSpeak NG
+(GPL-3.0) dependency. The previous TTS=ON artifact was AAR
+`8e1edb57…` / JNI `3611bbe1…` (10,213,824 B / 5,020,016 B) and is recoverable
+from git history.
 It is not independently approved, merged or released. The original
 `release/v2-candidate` baseline AAR, the previous patch-0001-only AAR and the
 2026-11-23 candidate are not this artifact; they remain recoverable in git
@@ -17,10 +22,10 @@ history.
 | Field | Value |
 |---|---|
 | AAR | `sherpa-onnx-1.13.8-daymark-cve-2026-108954.aar` |
-| AAR SHA-256 | `8e1edb57a5ac1e779dd6b00a6267a2305e44e1ef1620095626e9c93e9497a398` |
-| AAR size | 10,213,824 bytes |
-| `libsherpa-onnx-jni.so` SHA-256 | `3611bbe18d282afc95bd5e4b8edf8f9f49f09d2148bf084c4878f6c390457cfb` |
-| `libsherpa-onnx-jni.so` size | 5,020,016 bytes |
+| AAR SHA-256 | `28afa7fa79dcbf585c2baad4301a67391cec0bc3e419bcd06eb19f736a6e9316` |
+| AAR size | 9,693,925 bytes |
+| `libsherpa-onnx-jni.so` SHA-256 | `3212ebfec7d4f0108ba25c2967a1556f5f6bfafc850467374cbe3787004afa48` |
+| `libsherpa-onnx-jni.so` size | 3,745,976 bytes |
 | `libonnxruntime.so` SHA-256 (AAR) | `33847ad43bffe204699fd4a27f7f3603452a8cdaf2f9a44983a0bc31ffcf2da1` |
 | `classes.jar` SHA-256 | `8af5aa647494ec9cb6596959d6d20864377cf4a9dedf1c1b178d936bfb7cea95` |
 | ABI | `arm64-v8a` only |
@@ -33,7 +38,8 @@ history.
 | Patch 0003 SHA-256 | `22d1ea02ed05b508e4513540c5a3f9c948ba283d528f15918ce277aae733f0c6` |
 | NDK / CMake / ORT | `29.0.14206865` / `3.22.1` / `1.28.2` |
 | AAR Gradle / AGP | `8.6` / `8.4.0` |
-| Build record | hosted workflow run `45437788615`, head `dedb85b58a27834c1fbb71a0afe82ebdcd39a4d9` |
+| Feature set | `SHERPA_ONNX_ENABLE_TTS=OFF` (ASR-only; no eSpeak NG, piper-phonemize, `OfflineTts` JNI exports) |
+| Build record | local rebuild, `scripts/build-android-arm64-v8a-repro.sh`; two independent builds byte-identical; deterministic AAR repack equals this archive; logs in `android/kokoro-poc/sherpa-onnx-cve-2026-108954/build-logs/` |
 
 The adopted AAR is tracked in this branch at
 `artifacts/weather-app/android/daymark-voice/libs/sherpa-onnx-1.13.8-daymark-cve-2026-108954.aar`.
