@@ -35,6 +35,9 @@ on:
 permissions:
   contents: read
   security-events: write
+  # Needed by the final aggregate job, which asserts that the verified
+  # APK/AAB were actually retained as run artifacts.
+  actions: read
 
 concurrency:
   group: release-candidate-verification-${{ inputs.candidate_sha }}
@@ -203,6 +206,11 @@ jobs:
         run: |
           ruby -e 'require "yaml"; Dir[".github/workflows/*.yml"].sort.each { |f| Psych.parse_file(f); puts "yaml ok: " + f }'
 
+      # The YAML can parse while a `run:` block is broken; the release candidate
+      # is the worst place to find out. Validate the embedded shell/python too.
+      - name: Validate embedded shell and python in workflows
+        run: python3 scripts/ci/check_workflow_embeds.py
+
   model-dependent:
     name: model-dependent
     needs: preflight
@@ -275,6 +283,21 @@ jobs:
           echo "tree_sha=$(git rev-parse 'HEAD^{tree}')"
           test -z "$(git status --porcelain --untracked-files=no)" || { echo "::error::candidate checkout has tracked modifications"; git status --porcelain; exit 1; }
           { echo "### Candidate checkout"; echo "- requested: $expected"; echo "- actual: $actual"; echo "- tree: $(git rev-parse 'HEAD^{tree}')"; } >> "$GITHUB_STEP_SUMMARY"
+      # The verifier is committed to the candidate tree, so the evidence and
+      # the tool that produced it are the same commit. A candidate cut before
+      # the verifier existed fails here rather than silently downgrading to a
+      # weaker (or vacuous) check.
+      - name: Check the package verifier is part of the candidate
+        run: |
+          set -euo pipefail
+          verifier=scripts/ci/verify_android_package.py
+          if [ ! -f "$verifier" ]; then
+            echo "::error::$verifier is missing from the candidate checkout; cut a candidate that contains the release verification tooling."
+            exit 1
+          fi
+          python3 "$verifier" --help > /dev/null
+          echo "verifier $verifier sha256=$(sha256sum "$verifier" | cut -d' ' -f1)"
+
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
       - uses: actions/setup-node@v4
         with:
@@ -297,82 +320,89 @@ jobs:
         run: pnpm --filter @workspace/weather-app run verify:android-web-assets
       - name: Fetch the sherpa-onnx runtime
         run: android/kokoro-poc/scripts/fetch-sherpa-onnx.sh
-      - name: Verify the sherpa-onnx runtime
+      # Fail-closed preflight: resolves the packaged AAR name from
+      # gradle/sherpa-aar-integrity.gradle (the module consumes
+      # files("libs/${sherpaAarPackagedName}"), which the previous
+      # "libs/sherpa-onnx-.*\.aar" grep never matched) and checks it against the
+      # committed pin. The packaged-side check runs after the build.
+      - name: Verify the sherpa-onnx runtime is installed and pinned
         run: |
-          module=artifacts/weather-app/android/daymark-voice
-          if ! grep -q "libs/sherpa-onnx-.*\.aar" "$module/build.gradle" 2>/dev/null; then
-            echo "::notice::$module does not declare the sherpa-onnx runtime; nothing to verify."
-            exit 0
-          fi
-          if ! compgen -G "$module/libs/sherpa-onnx-*.aar" >/dev/null; then
-            echo "error: $module declares the sherpa-onnx runtime but no AAR is installed." >&2
-            exit 1
-          fi
-          ls -l "$module"/libs/sherpa-onnx-*.aar
+          python3 scripts/ci/verify_android_package.py sherpa \
+            --android-dir artifacts/weather-app/android \
+            --preflight-only
       - name: Android unit tests
         working-directory: artifacts/weather-app/android
         run: ./gradlew --no-daemon :app:testDebugUnitTest :daymark-voice:testDebugUnitTest
       - name: Fetch Parakeet model assets
         run: android/kokoro-poc/scripts/fetch-parakeet-assets.sh
+      # Build-time inputs that must be inside the package for the Kokoro guard
+      # below to be able to prove they ship.
+      - name: Fetch Kokoro model assets
+        run: android/kokoro-poc/scripts/fetch-kokoro-assets.sh
       - name: Android debug APK and AAB
         working-directory: artifacts/weather-app/android
         run: ./gradlew --no-daemon :app:assembleDebug :app:bundleDebug
-      - name: Verify artifact version identity (APK + AAB)
-        working-directory: artifacts/weather-app/android
+      # APK: AGP output-metadata.json (JSON, both fields, exact).
+      # AAB: base/manifest/AndroidManifest.xml decoded as the aapt2 protobuf it
+      # is, with the android namespace checked and both versionName and
+      # versionCode compared exactly. No substring matching anywhere.
+      - name: Verify artifact version identity (APK and AAB)
         run: |
           set -euo pipefail
-          python3 - <<'PY'
-          import json, pathlib, sys
-          props = {}
-          for line in pathlib.Path('version.properties').read_text().splitlines():
-              if '=' in line and not line.lstrip().startswith('#'):
-                  k, v = line.split('=', 1)
-                  props[k.strip()] = v.strip()
-          want_name = props.get('VERSION_NAME', '')
-          want_code = int(props.get('VERSION_CODE', '0'))
-          if not want_name or want_code < 1:
-              sys.exit('version.properties is missing VERSION_NAME/VERSION_CODE')
+          python3 scripts/ci/verify_android_package.py identity \
+            --android-dir artifacts/weather-app/android \
+            --json "$RUNNER_TEMP/artifact-identity.json"
 
-          # APK: AGP emits output-metadata.json with the real stamped values.
-          apk_elements = []
-          for meta_path in sorted(pathlib.Path('app/build/outputs').rglob('output-metadata.json')):
-              try:
-                  meta = json.loads(meta_path.read_text())
-              except Exception as exc:
-                  sys.exit(f'unreadable {meta_path}: {exc}')
-              for element in meta.get('elements', []):
-                  if pathlib.Path(element.get('outputFile', '')).suffix.lower() == '.apk':
-                      apk_elements.append((meta_path, element))
-          if not apk_elements:
-              sys.exit('no APK artifact with version metadata found under app/build/outputs')
-          for meta_path, element in apk_elements:
-              got_name = element.get('versionName')
-              got_code = element.get('versionCode')
-              print(f'{meta_path} [APK]: versionName={got_name} versionCode={got_code}')
-              if got_name != want_name or int(got_code) != want_code:
-                  sys.exit(f'::error::APK version mismatch in {meta_path}: expected {want_name}/{want_code}, got {got_name}/{got_code}')
+      # Replaces a step that grepped for the AAR name pattern in build.gradle
+      # and logged "nothing to verify" because the module consumes
+      # files("libs/${sherpaAarPackagedName}"). This resolves the packaged name
+      # from the integrity plugin, checks the digest against the pin, and
+      # proves the native payload is inside both the APK and the AAB.
+      - name: Verify the packaged sherpa-onnx runtime and Kokoro assets
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/verify_android_package.py sherpa \
+            --android-dir artifacts/weather-app/android
+          python3 scripts/ci/verify_android_package.py kokoro \
+            --android-dir artifacts/weather-app/android
 
-          # AAB: this AGP version does not emit output-metadata.json for bundles,
-          # so read the base module manifest out of the bundle itself.
-          import zipfile
-          aabs = sorted(pathlib.Path('app/build/outputs').rglob('*.aab'))
-          if not aabs:
-              sys.exit('no .aab artifact found under app/build/outputs')
-          verified = []
-          for aab in aabs:
-              with zipfile.ZipFile(aab) as zf:
-                  try:
-                      manifest = zf.read('base/manifest/AndroidManifest.xml')
-                  except KeyError:
-                      continue
-              if want_name.encode() in manifest:
-                  verified.append(aab)
-                  print(f'{aab} [AAB]: base manifest declares versionName {want_name}')
-          if not verified:
-              sys.exit(f'::error::no AAB base manifest declared versionName {want_name} (expected {want_name}/{want_code})')
+      # Copies the verified binaries out of the Gradle output tree and writes
+      # provenance.json, BUILD-PROVENANCE.txt, ARTIFACTS.json and SHA256SUMS
+      # next to them. The directory is the uploaded artifact.
+      - name: Stage verified artifacts and generate build provenance
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/daymark-android-artifacts-${{ inputs.candidate_sha }}"
+          python3 scripts/ci/verify_android_package.py stage \
+            --android-dir artifacts/weather-app/android \
+            --out-dir "$out" \
+            --commit-sha "${{ inputs.candidate_sha }}" \
+            --gradle-tasks ':app:assembleDebug :app:bundleDebug :app:lintDebug'
+          echo "staged into $out"
 
-          print(f'artifact version identity OK for APK and AAB: {want_name}/{want_code}')
-          PY
+      # Without these uploads the APK/AAB die with the runner and
+      # `gh api runs/<id>/artifacts` reports total_count 0. The name carries the
+      # full candidate SHA so an artifact can never be mistaken for another
+      # commit's build.
+      - name: Upload verified Android artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: daymark-android-artifacts-${{ inputs.candidate_sha }}
+          path: ${{ runner.temp }}/daymark-android-artifacts-${{ inputs.candidate_sha }}/
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Upload build provenance
+        uses: actions/upload-artifact@v4
+        with:
+          name: daymark-build-provenance-${{ inputs.candidate_sha }}
+          path: |
+            ${{ runner.temp }}/daymark-android-artifacts-${{ inputs.candidate_sha }}/provenance.json
+            ${{ runner.temp }}/daymark-android-artifacts-${{ inputs.candidate_sha }}/BUILD-PROVENANCE.txt
+            ${{ runner.temp }}/daymark-android-artifacts-${{ inputs.candidate_sha }}/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 90
+
       - name: Android lint
         working-directory: artifacts/weather-app/android
         run: ./gradlew --no-daemon :app:lintDebug
@@ -415,12 +445,33 @@ jobs:
           name: codeql-js-sarif-${{ inputs.candidate_sha }}
           path: ${{ runner.temp }}/codeql-js
           if-no-files-found: ignore
+      # The ref a SARIF upload is attributed to must be the ref this workflow
+      # was actually evaluated from. A literal here goes stale the moment the
+      # release branch is renamed: it used to read
+      # refs/heads/release/v2-candidate, and once the candidate moved to
+      # release/v25-candidate-2.5.0 the upload failed with
+      # "ref 'refs/heads/release/v2-candidate' not found in this repository".
+      - name: Resolve the SARIF upload ref from the evaluated workflow ref
+        id: sarif_ref
+        env:
+          EVALUATED_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          case "$EVALUATED_REF" in
+            refs/heads/*) ;;
+            *)
+              echo "::error::this workflow was evaluated from '$EVALUATED_REF'; code scanning uploads require a branch ref (refs/heads/*). Dispatch from a branch instead of a tag or a detached ref."
+              exit 1
+              ;;
+          esac
+          echo "ref=$EVALUATED_REF" >> "$GITHUB_OUTPUT"
+          echo "SARIF for ${{ inputs.candidate_sha }} will be attributed to $EVALUATED_REF"
       - name: Upload candidate SARIF to code scanning with candidate ref/SHA
         uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: ${{ runner.temp }}/codeql-js
           checkout_path: ${{ github.workspace }}
-          ref: refs/heads/release/v2-candidate
+          ref: ${{ steps.sarif_ref.outputs.ref }}
           sha: ${{ inputs.candidate_sha }}
           category: /language:javascript-typescript
           wait-for-processing: false
@@ -463,12 +514,27 @@ jobs:
           name: codeql-java-sarif-${{ inputs.candidate_sha }}
           path: ${{ runner.temp }}/codeql-java
           if-no-files-found: ignore
+      - name: Resolve the SARIF upload ref from the evaluated workflow ref
+        id: sarif_ref
+        env:
+          EVALUATED_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          case "$EVALUATED_REF" in
+            refs/heads/*) ;;
+            *)
+              echo "::error::this workflow was evaluated from '$EVALUATED_REF'; code scanning uploads require a branch ref (refs/heads/*). Dispatch from a branch instead of a tag or a detached ref."
+              exit 1
+              ;;
+          esac
+          echo "ref=$EVALUATED_REF" >> "$GITHUB_OUTPUT"
+          echo "SARIF for ${{ inputs.candidate_sha }} will be attributed to $EVALUATED_REF"
       - name: Upload candidate SARIF to code scanning with candidate ref/SHA
         uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: ${{ runner.temp }}/codeql-java
           checkout_path: ${{ github.workspace }}
-          ref: refs/heads/release/v2-candidate
+          ref: ${{ steps.sarif_ref.outputs.ref }}
           sha: ${{ inputs.candidate_sha }}
           category: /language:java-kotlin
           wait-for-processing: false
@@ -628,6 +694,27 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      # The artifacts gate: a green build whose APK/AAB were never retained is
+      # not release evidence. This asks the API of the run it belongs to.
+      - name: Assert the verified APK/AAB were retained as run artifacts
+        if: needs.android.result == 'success'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ github.run_id }}
+          EXPECTED_SHA: ${{ inputs.candidate_sha }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${{ github.repository }}/actions/runs/${RUN_ID}/artifacts" \
+            --jq '.artifacts[].name' > /tmp/run-artifacts.txt
+          cat /tmp/run-artifacts.txt
+          for expected in "daymark-android-artifacts-${EXPECTED_SHA}" "daymark-build-provenance-${EXPECTED_SHA}"; do
+            if ! grep -qxF "$expected" /tmp/run-artifacts.txt; then
+              echo "::error::artifact '$expected' was not retained by this run"
+              exit 1
+            fi
+          done
+          echo "retained artifacts: daymark-android-artifacts-${EXPECTED_SHA}, daymark-build-provenance-${EXPECTED_SHA}"
+
       - name: Evaluate all release-candidate gates
         env:
           PREFLIGHT: ${{ needs.preflight.result }}
