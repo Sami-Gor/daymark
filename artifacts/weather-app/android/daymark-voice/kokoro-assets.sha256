@@ -1,0 +1,32 @@
+# Kokoro V2.5.0 release assets: single source of truth for the build gate.
+#
+# Format: sha256sum(1), paths relative to this module (daymark-voice/), so the
+# file can be checked by hand:
+#
+#   cd artifacts/weather-app/android/daymark-voice
+#   shasum -a 256 -c kokoro-assets.sha256
+#
+# Every entry below is REQUIRED for V2.5.0 (OD-3: English-only narration).
+# :daymark-voice:verifyKokoroReleaseAssets fails closed when any of them is
+# missing, empty, or has a different digest, and
+# :daymark-voice:verifyKokoroArchiveAssets fails closed when a packaged APK/AAB
+# lacks them.
+#
+# The two native libraries come from android/kokoro-poc; the model and the
+# English voice come from the pinned Hugging Face release recorded in
+# android/kokoro-poc/scripts/fetch-kokoro-assets.sh. Full provenance and the
+# staging procedure: daymark-voice/KOKORO-ASSETS-PROVENANCE.md.
+#
+# Voices outside the V2.5.0 requirement (French, Spanish) are pinned separately
+# in kokoro-assets-optional.sha256 and are never gated.
+#
+# Note: release builds strip native libraries (release sets
+# ndk.debugSymbolLevel='SYMBOL_TABLE'), so a release APK/AAB entry for the two
+# .so files will NOT hash to the values below. The archive gate therefore checks
+# their presence and AArch64 ELF header, and requires the two asset entries to
+# match byte for byte.
+# --- required (gated) -------------------------------------------------------
+0369e9b332fee8121715f63ae269dea9cf65d47f200009f9892912e4ff283b3d  src/main/jniLibs/arm64-v8a/libkokoro_jni.so
+c4c2fe5cbcb1fba0003a31fc7ab29a9bb12df6cc187ec45a806462540e83d93b  src/main/jniLibs/arm64-v8a/libc++_shared.so
+fbae9257e1e05ffc727e951ef9b9c98418e6d79f1c9b6b13bd59f5c9028a1478  src/main/assets/kokoro/model_quantized.onnx
+f889083196807b4adb15e9204252165f503b8d33d3982e681c52443c49d798f1  src/main/assets/kokoro/bm_fable.bin

@@ -42,6 +42,18 @@ android {
 // gradle/sherpa-aar-integrity.gradle.
 apply from: '../gradle/sherpa-aar-integrity.gradle'
 
+// Fail-closed SHA-256 verification of the staged Kokoro runtime (the arm64
+// native libraries, the model and the English voice). The pins live in
+// kokoro-assets.sha256 next to this file; the binaries themselves are gitignored
+// and reproduced by tools/stage-kokoro-assets.sh. The plugin registers
+// verifyKokoroReleaseAssets (staging) and verifyKokoroArchiveAssets (the
+// packaged APK/AAB) and wires both into every assemble/bundle path of this
+// module and of :app - debug included, because a build without libkokoro_jni.so
+// installs fine and then crashes at cold start in
+// KokoroLocalTtsEngine's static initialiser. See
+// gradle/kokoro-assets-integrity.gradle and KOKORO-ASSETS-PROVENANCE.md.
+apply from: '../gradle/kokoro-assets-integrity.gradle'
+
 dependencies {
     implementation project(':capacitor-android')
 
