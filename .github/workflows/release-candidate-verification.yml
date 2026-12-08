@@ -1,29 +1,58 @@
 name: Release Candidate Verification
 
-# Exact-SHA hosted verification. The workflow lives on main but every job
-# checks out the approved release candidate by full SHA and verifies HEAD.
+# Exact-SHA hosted verification. Every job checks out the approved release
+# candidate by full SHA and verifies HEAD.
+#
+# Trust chain (no self-approval):
+#   approval state  -> repository variable APPROVED_CANDIDATE_SHA (stored outside
+#                      the repository tree; changeable only by a repository
+#                      administrator, so no commit can carry its own approval)
+#   candidate       -> the commit under test, checked out by exact SHA and
+#                      required to match the approval state byte for byte
+#   enforcement     -> preflight fails closed when the variable is unset or does
+#                      not match the requested SHA; artifact jobs then verify the
+#                      built APK/AAB declare the version from version.properties
+#
+# Dispatch origin matters: this file is taken from the ref being dispatched, so a
+# modified copy on another branch would run instead of the reviewed one. For
+# production release evidence, dispatch from main so the protected, reviewed copy
+# evaluates the candidate. Dispatching from a candidate branch is acceptable only
+# for pre-merge verification; preflight records the origin in the job summary and
+# raises a warning when it is not main, so the deviation is visible in the
+# evidence rather than silent.
+#
+# A commit cannot approve itself because the approved SHA never lives in the
+# same commit it authorises: it is set by an administrator after the candidate
+# exists. Updating it is an explicit, logged release action.
 on:
   workflow_dispatch:
     inputs:
       candidate_sha:
-        description: Full 40-character candidate SHA (approved Daymark 2.2.0 candidate)
+        description: Full 40-character candidate SHA (must equal the APPROVED_CANDIDATE_SHA repository variable)
         required: true
-        default: 4524ab575084895e8e6312b74a714c8ba2658385
         type: string
 
 permissions:
   contents: read
   security-events: write
+  # Needed by the final aggregate job, which asserts that the verified
+  # APK/AAB were actually retained as run artifacts.
+  actions: read
 
 concurrency:
   group: release-candidate-verification-${{ inputs.candidate_sha }}
   cancel-in-progress: true
 
 env:
-  # Approved Daymark 2.2.0 candidate (main at the 2.2.0 metadata commit).
-  # Move this value, the workflow_dispatch default, and the verify-job summary
-  # SHA together. Jobs check out this SHA; they do not verify later main commits.
-  APPROVED_CANDIDATE_SHA: 4524ab575084895e8e6312b74a714c8ba2658385
+  # Approval is held OUTSIDE the repository tree, in a repository variable set by
+  # an administrator (Settings -> Secrets and variables -> Actions -> Variables).
+  # This is deliberately not a literal here: a literal would mean the candidate
+  # commit contains its own approval, which is self-referential and worthless as
+  # a control. The value is auditable via the repository audit log.
+  #
+  # Required: repository variable APPROVED_CANDIDATE_SHA = <full 40-char SHA>.
+  # If it is unset, preflight fails closed rather than skipping the check.
+  APPROVED_CANDIDATE_SHA: ${{ vars.APPROVED_CANDIDATE_SHA }}
 
 jobs:
   preflight:
@@ -40,6 +69,10 @@ jobs:
           INPUT_SHA: ${{ inputs.candidate_sha }}
         run: |
           set -euo pipefail
+          if [ -z "${APPROVED_CANDIDATE_SHA:-}" ]; then
+            echo "::error::APPROVED_CANDIDATE_SHA repository variable is not set; refusing to verify without an approval target. Set it under Settings -> Secrets and variables -> Actions -> Variables."
+            exit 1
+          fi
           if ! printf "%s" "$INPUT_SHA" | grep -Eq "^[0-9a-f]{40}$"; then
             echo "::error::candidate_sha must be a full 40-character lowercase SHA"
             exit 1
@@ -66,7 +99,12 @@ jobs:
           echo "tree_sha=$tree" >> "$GITHUB_OUTPUT"
           echo "checked_out_sha=$actual"
           echo "candidate_tree_sha=$tree"
-          { echo "### Release candidate preflight"; echo "- candidate: $actual"; echo "- tree: $tree"; echo "- tracked changes: none"; } >> "$GITHUB_STEP_SUMMARY"
+          workflow_ref="${GITHUB_WORKFLOW_REF##*@}"
+          echo "workflow_evaluated_from=$workflow_ref"
+          if [ "$workflow_ref" != "refs/heads/main" ]; then
+            echo "::warning::this workflow was evaluated from '$workflow_ref', not refs/heads/main; acceptable for pre-merge candidate verification only"
+          fi
+          { echo "### Release candidate preflight"; echo "- candidate: $actual"; echo "- tree: $tree"; echo "- tracked changes: none"; echo "- workflow evaluated from: $workflow_ref"; } >> "$GITHUB_STEP_SUMMARY"
 
   classify-model-dependency:
     name: classify-model-dependency
@@ -168,6 +206,11 @@ jobs:
         run: |
           ruby -e 'require "yaml"; Dir[".github/workflows/*.yml"].sort.each { |f| Psych.parse_file(f); puts "yaml ok: " + f }'
 
+      # The YAML can parse while a `run:` block is broken; the release candidate
+      # is the worst place to find out. Validate the embedded shell/python too.
+      - name: Validate embedded shell and python in workflows
+        run: python3 scripts/ci/check_workflow_embeds.py
+
   model-dependent:
     name: model-dependent
     needs: preflight
@@ -214,6 +257,11 @@ jobs:
         run: android/kokoro-poc/scripts/fetch-sherpa-onnx.sh
       - name: Fetch Parakeet model assets
         run: android/kokoro-poc/scripts/fetch-parakeet-assets.sh
+      # Packaging depends on the Kokoro payload: assembling an APK without
+      # libkokoro_jni.so would produce an app that crashes at cold start, so
+      # the Gradle gate fails closed and this job must build the runtime too.
+      - name: Build the pinned Kokoro runtime
+        uses: ./.github/actions/build-kokoro
       - name: Android model packaging
         working-directory: artifacts/weather-app/android
         run: ./gradlew --no-daemon :parakeet-assets:verifyParakeetAssets :app:assembleDebug :app:bundleDebug
@@ -240,6 +288,21 @@ jobs:
           echo "tree_sha=$(git rev-parse 'HEAD^{tree}')"
           test -z "$(git status --porcelain --untracked-files=no)" || { echo "::error::candidate checkout has tracked modifications"; git status --porcelain; exit 1; }
           { echo "### Candidate checkout"; echo "- requested: $expected"; echo "- actual: $actual"; echo "- tree: $(git rev-parse 'HEAD^{tree}')"; } >> "$GITHUB_STEP_SUMMARY"
+      # The verifier is committed to the candidate tree, so the evidence and
+      # the tool that produced it are the same commit. A candidate cut before
+      # the verifier existed fails here rather than silently downgrading to a
+      # weaker (or vacuous) check.
+      - name: Check the package verifier is part of the candidate
+        run: |
+          set -euo pipefail
+          verifier=scripts/ci/verify_android_package.py
+          if [ ! -f "$verifier" ]; then
+            echo "::error::$verifier is missing from the candidate checkout; cut a candidate that contains the release verification tooling."
+            exit 1
+          fi
+          python3 "$verifier" --help > /dev/null
+          echo "verifier $verifier sha256=$(sha256sum "$verifier" | cut -d' ' -f1)"
+
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
       - uses: actions/setup-node@v4
         with:
@@ -262,26 +325,99 @@ jobs:
         run: pnpm --filter @workspace/weather-app run verify:android-web-assets
       - name: Fetch the sherpa-onnx runtime
         run: android/kokoro-poc/scripts/fetch-sherpa-onnx.sh
-      - name: Verify the sherpa-onnx runtime
+      # Fail-closed preflight: resolves the packaged AAR name from
+      # gradle/sherpa-aar-integrity.gradle (the module consumes
+      # files("libs/${sherpaAarPackagedName}"), which the previous
+      # "libs/sherpa-onnx-.*\.aar" grep never matched) and checks it against the
+      # committed pin. The packaged-side check runs after the build.
+      - name: Verify the sherpa-onnx runtime is installed and pinned
         run: |
-          module=artifacts/weather-app/android/daymark-voice
-          if ! grep -q "libs/sherpa-onnx-.*\.aar" "$module/build.gradle" 2>/dev/null; then
-            echo "::notice::$module does not declare the sherpa-onnx runtime; nothing to verify."
-            exit 0
-          fi
-          if ! compgen -G "$module/libs/sherpa-onnx-*.aar" >/dev/null; then
-            echo "error: $module declares the sherpa-onnx runtime but no AAR is installed." >&2
-            exit 1
-          fi
-          ls -l "$module"/libs/sherpa-onnx-*.aar
+          python3 scripts/ci/verify_android_package.py sherpa \
+            --android-dir artifacts/weather-app/android \
+            --preflight-only
       - name: Android unit tests
         working-directory: artifacts/weather-app/android
         run: ./gradlew --no-daemon :app:testDebugUnitTest :daymark-voice:testDebugUnitTest
       - name: Fetch Parakeet model assets
         run: android/kokoro-poc/scripts/fetch-parakeet-assets.sh
+      # Build-time inputs that must be inside the package for the Kokoro guard
+      # below to be able to prove they ship.
+      # fetch-kokoro-assets.sh downloads the model and voices only;
+      # libkokoro_jni.so is gitignored and has to be compiled here. Without it
+      # the packaged-Kokoro gate below fails closed (correctly) and no
+      # shippable artifact can be produced.
+      - name: Build the pinned Kokoro runtime
+        uses: ./.github/actions/build-kokoro
       - name: Android debug APK and AAB
         working-directory: artifacts/weather-app/android
         run: ./gradlew --no-daemon :app:assembleDebug :app:bundleDebug
+      # The directive's deliverable is the *unsigned release* pair. No keystore
+      # is present in CI, so this produces app-release-unsigned.apk and
+      # app-release.aab - the bytes a later signing step consumes.
+      - name: Android unsigned release APK and AAB
+        working-directory: artifacts/weather-app/android
+        run: ./gradlew --no-daemon :app:assembleRelease :app:bundleRelease
+      # APK: AGP output-metadata.json (JSON, both fields, exact).
+      # AAB: base/manifest/AndroidManifest.xml decoded as the aapt2 protobuf it
+      # is, with the android namespace checked and both versionName and
+      # versionCode compared exactly. No substring matching anywhere.
+      - name: Verify artifact version identity (APK and AAB)
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/verify_android_package.py identity \
+            --android-dir artifacts/weather-app/android \
+            --json "$RUNNER_TEMP/artifact-identity.json"
+
+      # Replaces a step that grepped for the AAR name pattern in build.gradle
+      # and logged "nothing to verify" because the module consumes
+      # files("libs/${sherpaAarPackagedName}"). This resolves the packaged name
+      # from the integrity plugin, checks the digest against the pin, and
+      # proves the native payload is inside both the APK and the AAB.
+      - name: Verify the packaged sherpa-onnx runtime and Kokoro assets
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/verify_android_package.py sherpa \
+            --android-dir artifacts/weather-app/android
+          python3 scripts/ci/verify_android_package.py kokoro \
+            --android-dir artifacts/weather-app/android
+
+      # Copies the verified binaries out of the Gradle output tree and writes
+      # provenance.json, BUILD-PROVENANCE.txt, ARTIFACTS.json and SHA256SUMS
+      # next to them. The directory is the uploaded artifact.
+      - name: Stage verified artifacts and generate build provenance
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/daymark-android-artifacts-${{ inputs.candidate_sha }}"
+          python3 scripts/ci/verify_android_package.py stage \
+            --android-dir artifacts/weather-app/android \
+            --out-dir "$out" \
+            --commit-sha "${{ inputs.candidate_sha }}" \
+            --gradle-tasks ':app:assembleDebug :app:bundleDebug :app:assembleRelease :app:bundleRelease :app:lintDebug'
+          echo "staged into $out"
+
+      # Without these uploads the APK/AAB die with the runner and
+      # `gh api runs/<id>/artifacts` reports total_count 0. The name carries the
+      # full candidate SHA so an artifact can never be mistaken for another
+      # commit's build.
+      - name: Upload verified Android artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: daymark-android-artifacts-${{ inputs.candidate_sha }}
+          path: ${{ runner.temp }}/daymark-android-artifacts-${{ inputs.candidate_sha }}/
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Upload build provenance
+        uses: actions/upload-artifact@v4
+        with:
+          name: daymark-build-provenance-${{ inputs.candidate_sha }}
+          path: |
+            ${{ runner.temp }}/daymark-android-artifacts-${{ inputs.candidate_sha }}/provenance.json
+            ${{ runner.temp }}/daymark-android-artifacts-${{ inputs.candidate_sha }}/BUILD-PROVENANCE.txt
+            ${{ runner.temp }}/daymark-android-artifacts-${{ inputs.candidate_sha }}/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 90
+
       - name: Android lint
         working-directory: artifacts/weather-app/android
         run: ./gradlew --no-daemon :app:lintDebug
@@ -324,12 +460,33 @@ jobs:
           name: codeql-js-sarif-${{ inputs.candidate_sha }}
           path: ${{ runner.temp }}/codeql-js
           if-no-files-found: ignore
+      # The ref a SARIF upload is attributed to must be the ref this workflow
+      # was actually evaluated from. A literal here goes stale the moment the
+      # release branch is renamed: it used to read
+      # refs/heads/release/v2-candidate, and once the candidate moved to
+      # release/v25-candidate-2.5.0 the upload failed with
+      # "ref 'refs/heads/release/v2-candidate' not found in this repository".
+      - name: Resolve the SARIF upload ref from the evaluated workflow ref
+        id: sarif_ref
+        env:
+          EVALUATED_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          case "$EVALUATED_REF" in
+            refs/heads/*) ;;
+            *)
+              echo "::error::this workflow was evaluated from '$EVALUATED_REF'; code scanning uploads require a branch ref (refs/heads/*). Dispatch from a branch instead of a tag or a detached ref."
+              exit 1
+              ;;
+          esac
+          echo "ref=$EVALUATED_REF" >> "$GITHUB_OUTPUT"
+          echo "SARIF for ${{ inputs.candidate_sha }} will be attributed to $EVALUATED_REF"
       - name: Upload candidate SARIF to code scanning with candidate ref/SHA
         uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: ${{ runner.temp }}/codeql-js
           checkout_path: ${{ github.workspace }}
-          ref: refs/heads/release/v2-candidate
+          ref: ${{ steps.sarif_ref.outputs.ref }}
           sha: ${{ inputs.candidate_sha }}
           category: /language:javascript-typescript
           wait-for-processing: false
@@ -372,12 +529,27 @@ jobs:
           name: codeql-java-sarif-${{ inputs.candidate_sha }}
           path: ${{ runner.temp }}/codeql-java
           if-no-files-found: ignore
+      - name: Resolve the SARIF upload ref from the evaluated workflow ref
+        id: sarif_ref
+        env:
+          EVALUATED_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          case "$EVALUATED_REF" in
+            refs/heads/*) ;;
+            *)
+              echo "::error::this workflow was evaluated from '$EVALUATED_REF'; code scanning uploads require a branch ref (refs/heads/*). Dispatch from a branch instead of a tag or a detached ref."
+              exit 1
+              ;;
+          esac
+          echo "ref=$EVALUATED_REF" >> "$GITHUB_OUTPUT"
+          echo "SARIF for ${{ inputs.candidate_sha }} will be attributed to $EVALUATED_REF"
       - name: Upload candidate SARIF to code scanning with candidate ref/SHA
         uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: ${{ runner.temp }}/codeql-java
           checkout_path: ${{ github.workspace }}
-          ref: refs/heads/release/v2-candidate
+          ref: ${{ steps.sarif_ref.outputs.ref }}
           sha: ${{ inputs.candidate_sha }}
           category: /language:java-kotlin
           wait-for-processing: false
@@ -537,6 +709,27 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      # The artifacts gate: a green build whose APK/AAB were never retained is
+      # not release evidence. This asks the API of the run it belongs to.
+      - name: Assert the verified APK/AAB were retained as run artifacts
+        if: needs.android.result == 'success'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ github.run_id }}
+          EXPECTED_SHA: ${{ inputs.candidate_sha }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${{ github.repository }}/actions/runs/${RUN_ID}/artifacts" \
+            --jq '.artifacts[].name' > /tmp/run-artifacts.txt
+          cat /tmp/run-artifacts.txt
+          for expected in "daymark-android-artifacts-${EXPECTED_SHA}" "daymark-build-provenance-${EXPECTED_SHA}"; do
+            if ! grep -qxF "$expected" /tmp/run-artifacts.txt; then
+              echo "::error::artifact '$expected' was not retained by this run"
+              exit 1
+            fi
+          done
+          echo "retained artifacts: daymark-android-artifacts-${EXPECTED_SHA}, daymark-build-provenance-${EXPECTED_SHA}"
+
       - name: Evaluate all release-candidate gates
         env:
           PREFLIGHT: ${{ needs.preflight.result }}
@@ -560,5 +753,5 @@ jobs:
               fail=1
             fi
           done
-          { echo "## Exact-SHA verification aggregate"; echo "- candidate: 4524ab575084895e8e6312b74a714c8ba2658385"; echo "- all gates: $([ "$fail" -eq 0 ] && echo PASS || echo FAIL)"; } >> "$GITHUB_STEP_SUMMARY"
+          { echo "## Exact-SHA verification aggregate"; echo "- candidate: ${{ inputs.candidate_sha }}"; echo "- all gates: $([ "$fail" -eq 0 ] && echo PASS || echo FAIL)"; } >> "$GITHUB_STEP_SUMMARY"
           test "$fail" -eq 0

@@ -1,0 +1,52 @@
+name: Build the pinned Kokoro runtime
+description: >
+  Fetch the pinned Kokoro model and English voice, then compile
+  libkokoro_jni.so for arm64-v8a with the same Rust and NDK as a local release
+  build. The model and voice are downloaded; the native library is gitignored
+  and can only exist if it is built, so every job that assembles or bundles an
+  APK/AAB needs this action.
+
+runs:
+  using: composite
+  steps:
+    - name: Fetch Kokoro model assets
+      shell: bash
+      run: android/kokoro-poc/scripts/fetch-kokoro-assets.sh
+
+    - name: Install Rust 1.98.1 for aarch64-linux-android
+      shell: bash
+      run: |
+        set -euo pipefail
+        rustup toolchain install 1.98.1 --profile minimal --target aarch64-linux-android
+        rustup override set 1.98.1
+        rustc -V
+
+    # `yes | sdkmanager` fails under `set -o pipefail`: sdkmanager closes stdin
+    # when it is done, `yes` dies of SIGPIPE, and the pipeline reports 1 even
+    # though the install succeeded. The NDK is also preinstalled on some runner
+    # images, where the install is an immediate no-op. So: run sdkmanager
+    # without a stdin feeder, and judge success by the directory the build
+    # actually consumes.
+    - name: Install Android NDK 29.0.14206865
+      shell: bash
+      run: |
+        set -euo pipefail
+        sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+        if [ -z "$sdk" ]; then
+          echo "::error::neither ANDROID_SDK_ROOT nor ANDROID_HOME is set; cannot install the NDK"
+          exit 1
+        fi
+        ndk_dir="$sdk/ndk/29.0.14206865"
+        if [ ! -d "$ndk_dir" ]; then
+          "$sdk/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.14206865"
+        fi
+        if [ ! -f "$ndk_dir/source.properties" ]; then
+          echo "::error::NDK 29.0.14206865 is not installed at $ndk_dir"
+          exit 1
+        fi
+        echo "ANDROID_NDK_HOME=$ndk_dir" >> "$GITHUB_ENV"
+        echo "using NDK $ndk_dir"
+
+    - name: Build Kokoro JNI from source
+      shell: bash
+      run: android/kokoro-poc/scripts/build-kokoro-android.sh
