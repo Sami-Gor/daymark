@@ -25,6 +25,10 @@ spec.loader.exec_module(verify)
 sys.modules["verify_android_package"] = verify
 
 ANDROID_NS = "http://schemas.android.com/apk/res/android"
+# A minimal but structurally valid 64-bit little-endian AArch64 ELF header:
+# the verifier reads e_ident, EI_CLASS, EI_DATA and e_machine (EM_AARCH64 = 0xB7).
+ELF64_AARCH64 = b"\x7fELF\x02\x01\x01\x00" + b"\x00" * 10 + b"\xb7\x00"
+
 SHERPA_AAR = "sherpa-onnx-1.13.8-daymark-cve-2026-108954.aar"
 SHERPA_PIN = "8e1edb57a5ac1e779dd6b00a6267a2305e44e1ef1620095626e9c93e9497a398"
 
@@ -183,20 +187,30 @@ class AndroidProject:
             staged_natives.mkdir(parents=True, exist_ok=True)
             (staged_assets / "model_quantized.onnx").write_bytes(b"model-bytes")
             (staged_assets / "bm_fable.bin").write_bytes(b"fable-bytes")
-            (staged_natives / "libkokoro_jni.so").write_bytes(b"\x7fELF kokoro")
-            (staged_natives / "libc++_shared.so").write_bytes(b"\x7fELF c++")
-        kokoro_digest = hashlib.sha256(b"\x7fELF kokoro").hexdigest()
-        cxx_digest = hashlib.sha256(b"\x7fELF c++").hexdigest()
-        # The pin file always exists: "never staged" is a different failure
-        # from "the release gate is undefined", and the test covers the former.
-        lines = [
+            (staged_natives / "libkokoro_jni.so").write_bytes(ELF64_AARCH64 + b" kokoro")
+            (staged_natives / "libc++_shared.so").write_bytes(ELF64_AARCH64 + b" c++")
+        kokoro_digest = hashlib.sha256(ELF64_AARCH64 + b" kokoro").hexdigest()
+        cxx_digest = hashlib.sha256(ELF64_AARCH64 + b" c++").hexdigest()
+        # The pin files always exist: "never staged" is a different failure from
+        # "the release gate is undefined", and the tests cover the former. Two
+        # files, mirroring the real module: the downloads (model + English
+        # voice) are byte-pinned, the build outputs (the two .so) record their
+        # reference digest but are only required to be present and to be a real
+        # AArch64 ELF.
+        asset_lines = [
             hashlib.sha256(b"model-bytes").hexdigest() + "  src/main/assets/kokoro/model_quantized.onnx",
             hashlib.sha256(b"fable-bytes").hexdigest() + "  src/main/assets/kokoro/bm_fable.bin",
+        ]
+        native_lines = [
+            "# reference build digests; presence + ELF is the requirement",
             kokoro_digest + "  src/main/jniLibs/arm64-v8a/libkokoro_jni.so",
             cxx_digest + "  src/main/jniLibs/arm64-v8a/libc++_shared.so",
         ]
         (root / "daymark-voice" / "kokoro-assets.sha256").write_text(
-            "# test fixture\n" + "\n".join(lines) + "\n"
+            "# test fixture\n" + "\n".join(asset_lines) + "\n"
+        )
+        (root / "daymark-voice" / "kokoro-natives.sha256").write_text(
+            "\n".join(native_lines) + "\n"
         )
         (root / "daymark-voice" / "build.gradle").write_text(
             'dependencies {\n    implementation files("libs/${sherpaAarPackagedName}")\n}\n'

@@ -3,8 +3,12 @@
 # Deterministically stage the Kokoro V2.5.0 assets into DaymarkVoice.
 #
 # The binaries are never committed (see daymark-voice/.gitignore); this script
-# is how a clean checkout gets them, and it refuses to stage anything whose
-# digest does not match the checked-in manifest. "Refuses stale files" means:
+# is how a clean checkout gets them. It refuses to stage a downloaded model or
+# voice whose digest does not match the checked-in manifest, and refuses a
+# native library that is not a real AArch64 ELF (the native digests in
+# kokoro-natives.sha256 are a build-output record, reported but not enforced -
+# the same pinned toolchain produces different bytes on a different host).
+# "Refuses stale files" means:
 #
 #   * a source file whose SHA-256 differs from the pin is rejected before any
 #     byte is copied (no silently upgrading to a newer model/voice/lib);
@@ -61,7 +65,9 @@ done
 
 MANIFEST="$MODULE/kokoro-assets.sha256"
 OPTIONAL_MANIFEST="$MODULE/kokoro-assets-optional.sha256"
+NATIVES_MANIFEST="$MODULE/kokoro-natives.sha256"
 [ -f "$MANIFEST" ] || { echo "error: manifest missing: $MANIFEST" >&2; exit 1; }
+[ -f "$NATIVES_MANIFEST" ] || { echo "error: manifest missing: $NATIVES_MANIFEST" >&2; exit 1; }
 
 if [ -x /usr/bin/shasum ]; then
     SHA256() { /usr/bin/shasum -a 256 "$1" | awk '{print $1}'; }
@@ -74,7 +80,7 @@ fail() { printf 'error: %s\n' "$*" >&2; ERRORS=$((ERRORS + 1)); }
 
 # Returns the pinned digest for a module-relative path, or empty.
 pinned_digest() {
-    awk -v p="$1" '$0 !~ /^#/ && $2 == p { print $1; exit }' "$MANIFEST"
+    awk -v p="$1" '$0 !~ /^#/ && $2 == p { print $1; exit }' "$NATIVES_MANIFEST"
 }
 
 optional_digest() {
@@ -132,17 +138,62 @@ while IFS= read -r line || [ -n "$line" ]; do
     printf '%s' "$digest" | grep -Eq '^[0-9a-f]{64}$' || { fail "malformed manifest line: $line"; continue; }
 
     case "$path" in
-        src/main/jniLibs/*)
-            stage "$LIBS_DIR/$(basename "$path")" "$MODULE/$path" "$digest" "$(basename "$path"):" || true
-            ;;
         src/main/assets/*)
             stage "$ASSETS_DIR/$(basename "$path")" "$MODULE/$path" "$digest" "$(basename "$path"):" || true
             ;;
+        src/main/jniLibs/*)
+            fail "$path belongs in $NATIVES_MANIFEST, not $MANIFEST"
+            ;;
         *)
-            fail "manifest entry is neither jniLibs nor assets: $path"
+            fail "manifest entry is not under src/main/assets: $path"
             ;;
     esac
 done < "$MANIFEST"
+
+# --- native libraries (build outputs: presence + ELF, digest recorded) ------
+while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in ''|'#'*) continue ;; esac
+    reference="$(printf '%s' "$line" | awk '{print $1}')"
+    path="$(printf '%s' "$line" | awk '{print $2}')"
+    printf '%s' "$reference" | grep -Eq '^[0-9a-f]{64}$' || { fail "malformed native manifest line: $line"; continue; }
+    case "$path" in
+        src/main/jniLibs/*) ;;
+        *) fail "native manifest entry is not under src/main/jniLibs: $path"; continue ;;
+    esac
+    src="$LIBS_DIR/$(basename "$path")"
+    if [ ! -f "$src" ]; then
+        fail "$(basename "$path"): source missing: $src (build it with android/kokoro-poc/scripts/build-kokoro-android.sh)"
+        continue
+    fi
+    size="$(wc -c < "$src" | tr -d ' ')"
+    if [ "$size" = "0" ]; then
+        fail "$(basename "$path"): source is empty: $src"
+        continue
+    fi
+    header="$(set +o pipefail; head -c 20 "$src" | od -An -v -tx1 | tr '\n' ' ' | tr -s ' ' | sed 's/^ //; s/ $//')"
+    magic="$(printf '%s' "$header" | cut -d' ' -f1-4)"
+    cls="$(printf '%s' "$header" | cut -d' ' -f5)"
+    data="$(printf '%s' "$header" | cut -d' ' -f6)"
+    machine="$(printf '%s' "$header" | cut -d' ' -f19-20 | tr -d ' ')"
+    if [ "$magic" != "7f 45 4c 46" ] || [ "$cls" != "02" ] || [ "$data" != "01" ] || [ "$machine" != "b700" ]; then
+        fail "$(basename "$path"): not a 64-bit little-endian AArch64 ELF: $src"
+        continue
+    fi
+    actual="$(SHA256 "$src")"
+    if [ "$DRY_RUN" -eq 1 ]; then
+        printf 'would stage: %s <- %s (%s bytes, %s)\n' "$MODULE/$path" "$src" "$size" "$actual"
+        continue
+    fi
+    mkdir -p "$(dirname "$MODULE/$path")"
+    cp -f "$src" "$MODULE/$path.part"
+    mv -f "$MODULE/$path.part" "$MODULE/$path"
+    if [ "$actual" = "$reference" ]; then
+        printf 'staged: %s (%s bytes, %s; matches the recorded build digest)\n' "$MODULE/$path" "$size" "$actual"
+    else
+        printf 'staged: %s (%s bytes, %s; recorded reference build was %s - recorded, not required)\n' \
+            "$MODULE/$path" "$size" "$actual" "$reference"
+    fi
+done < "$NATIVES_MANIFEST"
 
 # --- optional entries (never fatal when absent) -----------------------------
 if [ -f "$OPTIONAL_MANIFEST" ]; then

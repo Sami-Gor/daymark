@@ -565,45 +565,80 @@ def _read_pin_file(path: pathlib.Path) -> list:
 
 
 def kokoro_requirements(android_dir: pathlib.Path) -> dict:
-    """Resolve the REQUIRED Kokoro payload from the module's own pin file.
+    """Resolve the REQUIRED Kokoro payload from the module's own pin files.
 
-    The gated set is ``daymark-voice/kokoro-assets.sha256``: the two arm64
-    native libraries plus the model and the English voice. French and Spanish
-    voices live in ``kokoro-assets-optional.sha256`` and are deliberately not
-    required, because V2.5.0 is English-only (OD-3). The staged
-    ``assets/kokoro/SHA256SUMS`` is a staging record, not the requirement: it
-    lists every file that happens to be on disk, so using it would make an
-    OD-3-correct build fail.
+    Two files, because the two halves are different kinds of thing:
+
+    * ``kokoro-assets.sha256`` - the model and the English voice. These are
+      downloads from a pinned Hugging Face revision, so their bytes are
+      required to match exactly.
+    * ``kokoro-natives.sha256`` - libkokoro_jni.so and libc++_shared.so. These
+      are BUILD OUTPUTS of android/kokoro-poc; the file records the digest of
+      the reference build for provenance, and the requirement here is presence
+      (plus the AArch64 ELF check the Gradle gate and this verifier perform on
+      the staged file). A byte pin would fail a correct build on another host:
+      exact-SHA run 48150554619 produced a different libc++_shared.so from the
+      same pinned NDK revision.
+
+    French and Spanish voices live in ``kokoro-assets-optional.sha256`` and are
+    deliberately not required, because V2.5.0 is English-only (OD-3). The
+    staged ``assets/kokoro/SHA256SUMS`` is a staging record, not the
+    requirement: it lists every file that happens to be on disk, so using it
+    would make an OD-3-correct build fail.
     """
     module = android_dir / "daymark-voice"
-    pin_file = module / "kokoro-assets.sha256"
-    if not pin_file.is_file():
-        fail(f"no Kokoro pin file at {pin_file}; the release gate is undefined")
+    assets_pin = module / "kokoro-assets.sha256"
+    natives_pin = module / "kokoro-natives.sha256"
+    for pin in (assets_pin, natives_pin):
+        if not pin.is_file():
+            fail(f"no Kokoro pin file at {pin}; the release gate is undefined")
+
     assets, natives = [], []
-    for entry in _read_pin_file(pin_file):
+    for entry in _read_pin_file(assets_pin):
         rel = entry["path"]
-        if rel.startswith("src/main/assets/kokoro/"):
-            name = rel.rsplit("/", 1)[1]
-            if not (module / rel).is_file():
-                fail(
-                    f"{rel} is pinned but not staged: run "
-                    "android/kokoro-poc/scripts/fetch-kokoro-assets.sh (and, for the "
-                    "native libraries, android/kokoro-poc/scripts/build-kokoro-android.sh) "
-                    "before building"
-                )
-            assets.append({"name": name, "sha256": entry["sha256"]})
-        elif rel.startswith("src/main/jniLibs/"):
-            name = rel.rsplit("/", 1)[1]
-            if not (module / rel).is_file():
-                fail(
-                    f"{rel} is pinned but not staged: build the Kokoro JNI with "
-                    "android/kokoro-poc/scripts/build-kokoro-android.sh before building"
-                )
-            natives.append({"name": name, "abi_dir": rel.split("src/main/jniLibs/")[1].rsplit("/", 1)[0]})
-        else:
-            fail(f"{pin_file}: unexpected pinned path {rel!r}")
+        if not rel.startswith("src/main/assets/kokoro/"):
+            fail(
+                f"{assets_pin}: {rel} is not an asset; native libraries are pinned in "
+                f"{natives_pin.name} (presence-checked, not byte-checked)"
+            )
+        name = rel.rsplit("/", 1)[1]
+        if not (module / rel).is_file():
+            fail(
+                f"{rel} is pinned but not staged: run "
+                "android/kokoro-poc/scripts/fetch-kokoro-assets.sh before building"
+            )
+        assets.append({"name": name, "sha256": entry["sha256"]})
+
+    for entry in _read_pin_file(natives_pin):
+        rel = entry["path"]
+        if not rel.startswith("src/main/jniLibs/"):
+            fail(f"{natives_pin}: {rel} is not under src/main/jniLibs/")
+        name = rel.rsplit("/", 1)[1]
+        staged = module / rel
+        if not staged.is_file():
+            fail(
+                f"{rel} is pinned but not staged: build the Kokoro JNI with "
+                "android/kokoro-poc/scripts/build-kokoro-android.sh before building"
+            )
+        if staged.stat().st_size == 0:
+            fail(f"{rel} is empty")
+        with open(staged, "rb") as handle:
+            header = handle.read(20)
+        if len(header) < 20 or header[:4] != b"\x7fELF" or header[4] != 2 or header[5] != 1:
+            fail(f"{rel} is not a 64-bit little-endian ELF shared object")
+        if int.from_bytes(header[18:20], "little") != 0xB7:
+            fail(f"{rel} is not an AArch64 ELF (e_machine != EM_AARCH64)")
+        natives.append(
+            {
+                "name": name,
+                "abi_dir": rel.split("src/main/jniLibs/")[1].rsplit("/", 1)[0],
+                "reference_sha256": entry["sha256"],
+                "staged_sha256": sha256_file(staged),
+            }
+        )
+
     if not assets or not natives:
-        fail(f"{pin_file} must pin at least one asset and one native library")
+        fail(f"{module} must pin at least one asset and one native library")
     return {"assets": assets, "natives": natives}
 
 

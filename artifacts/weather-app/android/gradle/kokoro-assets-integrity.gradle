@@ -68,6 +68,11 @@ def moduleDir = project.ext.has('kokoroGateModuleDir')
         ? project.file(project.ext.kokoroGateModuleDir)
         : project.projectDir
 def manifestFile = new File(moduleDir, 'kokoro-assets.sha256')
+// Build-output digests (libkokoro_jni.so, libc++_shared.so). Recorded, not
+// enforced byte-for-byte: the same pinned sources and toolchain produce
+// different bytes on a different host, so a digest pin there would fail a
+// correct CI build. Presence + AArch64 ELF is the enforced contract.
+def nativesFile = new File(moduleDir, 'kokoro-natives.sha256')
 def engineSource = new File(moduleDir,
         'src/main/java/io/github/sami_gor/daymark/tts/KokoroLocalTtsEngine.java')
 
@@ -304,10 +309,11 @@ def verifyArchives = { List<File> archives, List<Map> manifest, List<String> pro
 // ---------------------------------------------------------------------------
 def verifyKokoroReleaseAssets = tasks.register('verifyKokoroReleaseAssets') {
     group = 'verification'
-    description = 'Verifies the staged Kokoro native libs, model and voice against kokoro-assets.sha256.'
+    description = 'Verifies the staged Kokoro model and voice (byte-exact) and native libs (presence + AArch64 ELF).'
     outputs.upToDateWhen { false }
     doLast {
         def manifest = readManifest(manifestFile)
+        def natives = readManifest(nativesFile)
         def pins = readEnginePins(engineSource)
         def problems = []
 
@@ -360,11 +366,44 @@ def verifyKokoroReleaseAssets = tasks.register('verifyKokoroReleaseAssets') {
                     "${artifact.length()} bytes)")
         }
 
+        // Native libraries: presence, non-empty, and a real AArch64 ELF. The
+        // recorded digest is compared for information only - see kokoro-natives.sha256.
+        natives.each { entry ->
+            def artifact = new File(moduleDir, entry.path)
+            if (!artifact.isFile()) {
+                problems << "${entry.path}: missing (expected at ${artifact}). " +
+                        "Build the Kokoro JNI with android/kokoro-poc/scripts/build-kokoro-android.sh " +
+                        "or stage a prebuilt one with daymark-voice/tools/stage-kokoro-assets.sh."
+                return
+            }
+            if (artifact.length() == 0L) {
+                problems << "${entry.path}: empty file at ${artifact}."
+                return
+            }
+            boolean elf
+            artifact.withInputStream { input ->
+                elf = isAarch64Elf(readHeader(input))
+            }
+            if (!elf) {
+                problems << "${entry.path}: not a little-endian AArch64 ELF shared object " +
+                        "(${artifact.length()} bytes)."
+                return
+            }
+            def actual = sha256Of(artifact)
+            if (actual == entry.digest) {
+                logger.lifecycle("kokoro staging ok: ${entry.path} (AArch64 ELF, " +
+                        "${artifact.length()} bytes, matches the recorded build digest)")
+            } else {
+                logger.lifecycle("kokoro staging ok: ${entry.path} (AArch64 ELF, " +
+                        "${artifact.length()} bytes, sha256 ${actual}; recorded reference " +
+                        "build was ${entry.digest} - recorded, not required)")
+            }
+        }
+
         // Anything else staged in jniLibs/arm64-v8a would ship unverified.
         def jniDir = new File(moduleDir, STAGING_LIB_PREFIX + 'arm64-v8a')
         if (jniDir.isDirectory()) {
-            def pinnedNames = manifest.findAll { isNativeEntry(it.path) }
-                    .collect { it.path.substring(STAGING_LIB_PREFIX.length()) } as Set
+            def pinnedNames = natives.collect { it.path.substring(STAGING_LIB_PREFIX.length()) } as Set
             jniDir.listFiles()?.findAll { it.isFile() && !it.name.startsWith('._') }
                     ?.sort { it.name }
                     ?.each { File extra ->
@@ -372,7 +411,7 @@ def verifyKokoroReleaseAssets = tasks.register('verifyKokoroReleaseAssets') {
                         if (!pinnedNames.contains('arm64-v8a/' + extra.name)) {
                             logger.warn("kokoro staging: unpinned native library will be " +
                                     "packaged unverified: ${relative} (${extra.length()} bytes). " +
-                                    "Pin it in kokoro-assets.sha256 or remove it.")
+                                    "Pin it in kokoro-natives.sha256 or remove it.")
                         }
                     }
         }
@@ -386,7 +425,8 @@ def verifyKokoroReleaseAssets = tasks.register('verifyKokoroReleaseAssets') {
                     "Stage them with: daymark-voice/tools/stage-kokoro-assets.sh " +
                     "--assets <dir> --libs <dir>. See daymark-voice/KOKORO-ASSETS-PROVENANCE.md.")
         }
-        logger.lifecycle("Kokoro staging verified: ${manifest.size()} pinned files in ${moduleDir}.")
+        logger.lifecycle("Kokoro staging verified: ${manifest.size()} byte-pinned files and " +
+                "${natives.size()} native libraries in ${moduleDir}.")
     }
 }
 
@@ -401,7 +441,9 @@ def verifyKokoroArchiveAssets = tasks.register('verifyKokoroArchiveAssets') {
     mustRunAfter tasks.matching { it.name.startsWith('assemble') || it.name.startsWith('bundle') }
     def explicitProperty = 'kokoroArchiveToVerify'
     doLast {
-        def manifest = readManifest(manifestFile)
+        // Assets are checked byte-exact; native libs by presence + ELF (see
+        // kokoro-natives.sha256 for why a .so digest cannot be a condition).
+        def manifest = readManifest(manifestFile) + readManifest(nativesFile)
         def archives = [] as List<File>
 
         if (project.hasProperty(explicitProperty)) {

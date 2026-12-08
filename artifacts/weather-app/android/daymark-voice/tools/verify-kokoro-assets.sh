@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 #
 # Verify the Kokoro staging directory and/or a packaged APK/AAB against
-# daymark-voice/kokoro-assets.sha256.
+# daymark-voice/kokoro-assets.sha256 (byte-pinned model + English voice) and
+# daymark-voice/kokoro-natives.sha256 (native libs: presence + AArch64 ELF,
+# recorded build digests).
 #
 # This is the offline/CI counterpart of the Gradle gates
 # (:daymark-voice:verifyKokoroReleaseAssets / verifyKokoroArchiveAssets). Both
@@ -46,7 +48,11 @@ while [ $# -gt 0 ]; do
 done
 
 MODULE="$(cd "$MODULE" && pwd)"
+# Byte-pinned downloads (model + English voice).
 MANIFEST="$MODULE/kokoro-assets.sha256"
+# Build outputs (libkokoro_jni.so, libc++_shared.so): presence + AArch64 ELF is
+# the requirement, the recorded digest is provenance. See the file header.
+NATIVES_MANIFEST="$MODULE/kokoro-natives.sha256"
 PROBLEMS=0
 
 say() { [ "$QUIET" -eq 1 ] || printf '%s\n' "$*"; }
@@ -63,10 +69,12 @@ else
     exit 2
 fi
 
-if [ ! -f "$MANIFEST" ]; then
-    echo "error: manifest missing: $MANIFEST" >&2
-    exit 1
-fi
+for required_manifest in "$MANIFEST" "$NATIVES_MANIFEST"; do
+    if [ ! -f "$required_manifest" ]; then
+        echo "error: manifest missing: $required_manifest" >&2
+        exit 1
+    fi
+done
 
 # ---------------------------------------------------------------------------
 # 1. Staging directory.
@@ -115,6 +123,55 @@ if [ "$ENTRY_COUNT" -eq 0 ]; then
     problem "no entries in $MANIFEST; the gate refuses to pass vacuously"
 fi
 
+# Native libraries: presence, non-empty, a real AArch64 ELF. The recorded
+# digest is reported; a difference is not a failure (a .so is a build output,
+# and the same pinned toolchain produces different bytes on a different host).
+NATIVE_COUNT=0
+while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in
+        ''|'#'*) continue ;;
+    esac
+    digest="$(printf '%s' "$line" | awk '{print $1}')"
+    path="$(printf '%s' "$line" | awk '{print $2}')"
+    if ! printf '%s' "$digest" | grep -Eq '^[0-9a-f]{64}$' || [ -z "$path" ]; then
+        problem "malformed native entry in $NATIVES_MANIFEST: $line"
+        continue
+    fi
+    case "$path" in
+        src/main/jniLibs/*) ;;
+        *) problem "native entry is not under src/main/jniLibs: $path"; continue ;;
+    esac
+    NATIVE_COUNT=$((NATIVE_COUNT + 1))
+    target="$MODULE/$path"
+    if [ ! -f "$target" ]; then
+        problem "$path: missing (expected at $target)"
+        continue
+    fi
+    size="$(wc -c < "$target" | tr -d ' ')"
+    if [ "$size" = "0" ]; then
+        problem "$path: empty file at $target"
+        continue
+    fi
+    header="$(set +o pipefail; head -c 20 "$target" | od -An -v -tx1 | tr '\n' ' ' | tr -s ' ' | sed 's/^ //; s/ $//')"
+    magic="$(printf '%s' "$header" | cut -d' ' -f1-4)"
+    cls="$(printf '%s' "$header" | cut -d' ' -f5)"
+    data="$(printf '%s' "$header" | cut -d' ' -f6)"
+    machine="$(printf '%s' "$header" | cut -d' ' -f19-20 | tr -d ' ')"
+    if [ "$magic" != "7f 45 4c 46" ] || [ "$cls" != "02" ] || [ "$data" != "01" ] || [ "$machine" != "b700" ]; then
+        problem "$path: not a 64-bit little-endian AArch64 ELF (magic='$magic' class='$cls' data='$data' machine='$machine')"
+        continue
+    fi
+    actual="$(SHA256 "$target")"
+    if [ "$actual" = "$digest" ]; then
+        say "ok: $path (AArch64 ELF, $size bytes, matches the recorded build digest)"
+    else
+        say "ok: $path (AArch64 ELF, $size bytes, sha256 $actual; recorded reference $digest - recorded, not required)"
+    fi
+done < "$NATIVES_MANIFEST"
+if [ "$NATIVE_COUNT" -eq 0 ]; then
+    problem "no native entries in $NATIVES_MANIFEST; the gate refuses to pass vacuously"
+fi
+
 # Anything else sitting in jniLibs/arm64-v8a ships unverified.
 JNI_DIR="$MODULE/src/main/jniLibs/arm64-v8a"
 if [ -d "$JNI_DIR" ]; then
@@ -123,7 +180,7 @@ if [ -d "$JNI_DIR" ]; then
         base="$(basename "$extra")"
         case "$base" in ._*) continue ;; esac
         rel="src/main/jniLibs/arm64-v8a/$base"
-        if ! awk -v p="$rel" '$0 !~ /^#/ && $2 == p { found = 1 } END { exit !found }' "$MANIFEST"; then
+        if ! awk -v p="$rel" '$0 !~ /^#/ && $2 == p { found = 1 } END { exit !found }' "$NATIVES_MANIFEST"; then
             printf 'note: unpinned native library also staged and packaged unverified: %s (%s bytes)\n' \
                 "$rel" "$(wc -c < "$extra" | tr -d ' ')" >&2
         fi
@@ -151,6 +208,7 @@ check_archive() {
     entries="$(unzip -Z1 "$archive" 2>/dev/null)"
     say "archive : $archive ($(wc -c < "$archive" | tr -d ' ') bytes)"
 
+    for archive_manifest in "$MANIFEST" "$NATIVES_MANIFEST"; do
     while IFS= read -r line || [ -n "$line" ]; do
         case "$line" in
             ''|'#'*) continue ;;
@@ -213,7 +271,8 @@ check_archive() {
                 problem "manifest entry is neither jniLibs nor assets: $path"
                 ;;
         esac
-    done < "$MANIFEST"
+    done < "$archive_manifest"
+    done
 
     # arm64-only is a release invariant (abiFilters). A second ABI directory
     # means a partially compatible artifact.

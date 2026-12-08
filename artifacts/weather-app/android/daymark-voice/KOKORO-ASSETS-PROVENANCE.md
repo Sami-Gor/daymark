@@ -1,16 +1,20 @@
 # Kokoro asset provenance (V2.5.0)
 
 The Kokoro assets DaymarkVoice packages are **not committed**. They are
-reproduced from the sources below and pinned by digest in
-[`kokoro-assets.sha256`](kokoro-assets.sha256) (required) and
-[`kokoro-assets-optional.sha256`](kokoro-assets-optional.sha256) (not gated).
+reproduced from the sources below, recorded in
+[`kokoro-assets.sha256`](kokoro-assets.sha256) (the two downloads, required
+byte for byte), [`kokoro-natives.sha256`](kokoro-natives.sha256) (the two build
+outputs, required to be present and to be real AArch64 ELF; the recorded
+digests are provenance, not a condition — see that file's header) and
+[`kokoro-assets-optional.sha256`](kokoro-assets-optional.sha256) (the French and
+Spanish voices, not gated in 2.5.0).
 
 ## Expected locations
 
 | File | Staged location (this module) | Packaged as | Gate |
 | --- | --- | --- | --- |
-| `libkokoro_jni.so` | `src/main/jniLibs/arm64-v8a/libkokoro_jni.so` | `lib/arm64-v8a/libkokoro_jni.so` | required |
-| `libc++_shared.so` | `src/main/jniLibs/arm64-v8a/libc++_shared.so` | `lib/arm64-v8a/libc++_shared.so` | required |
+| `libkokoro_jni.so` | `src/main/jniLibs/arm64-v8a/libkokoro_jni.so` | `lib/arm64-v8a/libkokoro_jni.so` | required (presence + AArch64 ELF) |
+| `libc++_shared.so` | `src/main/jniLibs/arm64-v8a/libc++_shared.so` | `lib/arm64-v8a/libc++_shared.so` | required (presence + AArch64 ELF) |
 | `model_quantized.onnx` | `src/main/assets/kokoro/model_quantized.onnx` | `assets/kokoro/model_quantized.onnx` | required |
 | `bm_fable.bin` (English) | `src/main/assets/kokoro/bm_fable.bin` | `assets/kokoro/bm_fable.bin` | required |
 | `ff_siwis.bin` (French) | `src/main/assets/kokoro/ff_siwis.bin` | `assets/kokoro/ff_siwis.bin` | optional (OD-3) |
@@ -38,6 +42,16 @@ clone has no Kokoro engine at all.
   (`<toolchain>/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so`) only
   when the ELF declares the dependency.
 
+  These are **build outputs**, so their bytes depend on the host image even
+  with the same pinned sources: exact-SHA run `48150554619` produced
+  `libc++_shared.so` `0c52cfab…` from the pinned NDK revision where the local
+  build produced `c4c2fe5c…`. `kokoro-natives.sha256` therefore records the
+  reference digests without making them a release condition; what the gates
+  enforce is presence, non-emptiness and a real little-endian AArch64 ELF, in
+  the staging tree and inside every produced APK/AAB. The digest that actually
+  shipped is written into `BUILD-PROVENANCE.txt` and `SHA256SUMS` next to the
+  retained artifacts by `scripts/ci/verify_android_package.py stage`.
+
 ## How to stage
 
 ```
@@ -54,14 +68,17 @@ checks without writing.
 
 ## How it is enforced
 
-* `:daymark-voice:verifyKokoroReleaseAssets` (wired into `pre*Build`,
-  `assemble*`, `package*`, `bundleRelease`, `lintVitalRelease` of this module and
-  of `:app`) fails the build when a pinned file is missing, empty, or has a
-  different digest, when the manifest is malformed or missing, when the manifest
-  disagrees with the digests `KokoroLocalTtsEngine` enforces, or when the
-  required entries are absent from the manifest.
+* `:daymark-voice:verifyKokoroReleaseAssets` (wired into `assemble*`,
+  `bundleRelease`/`bundleDebug` and `lintVitalRelease` of this module and of
+  `:app`; deliberately not into `pre*Build` or `package*Resources`, which would
+  put the ~93 MB payload in front of every unit test) fails the build when a
+  pinned download is missing, empty, or has a different digest, when the
+  manifest is malformed or missing, when the manifest disagrees with the digests
+  `KokoroLocalTtsEngine` enforces, when a native library listed in
+  `kokoro-natives.sha256` is missing, empty or not a little-endian AArch64 ELF,
+  or when the required entries are absent from a manifest.
 * `:daymark-voice:verifyKokoroArchiveAssets` (finalizer of `assemble*` and
-  `bundleRelease` of this module and of `:app`) opens the produced APK/AAB and
+  `bundle*` of `:app`) opens the produced APK/AAB and
   fails when the native libraries or Kokoro assets are absent, when the two
   asset entries do not match their digests byte for byte, when a native entry is
   not a little-endian AArch64 ELF, when a packed native library is larger than
