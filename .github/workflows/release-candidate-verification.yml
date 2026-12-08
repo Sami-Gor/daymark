@@ -4,14 +4,22 @@ name: Release Candidate Verification
 # candidate by full SHA and verifies HEAD.
 #
 # Trust chain (no self-approval):
-#   approval state  -> repository variable APPROVED_CANDIDATE_SHA (admin-only,
-#                      stored outside the repository tree, auditable in the
-#                      GitHub audit log)
+#   approval state  -> repository variable APPROVED_CANDIDATE_SHA (stored outside
+#                      the repository tree; changeable only by a repository
+#                      administrator, so no commit can carry its own approval)
 #   candidate       -> the commit under test, checked out by exact SHA and
 #                      required to match the approval state byte for byte
 #   enforcement     -> preflight fails closed when the variable is unset or does
 #                      not match the requested SHA; artifact jobs then verify the
 #                      built APK/AAB declare the version from version.properties
+#
+# Dispatch origin matters: this file is taken from the ref being dispatched, so a
+# modified copy on another branch would run instead of the reviewed one. For
+# production release evidence, dispatch from main so the protected, reviewed copy
+# evaluates the candidate. Dispatching from a candidate branch is acceptable only
+# for pre-merge verification; preflight records the origin in the job summary and
+# raises a warning when it is not main, so the deviation is visible in the
+# evidence rather than silent.
 #
 # A commit cannot approve itself because the approved SHA never lives in the
 # same commit it authorises: it is set by an administrator after the candidate
@@ -88,7 +96,12 @@ jobs:
           echo "tree_sha=$tree" >> "$GITHUB_OUTPUT"
           echo "checked_out_sha=$actual"
           echo "candidate_tree_sha=$tree"
-          { echo "### Release candidate preflight"; echo "- candidate: $actual"; echo "- tree: $tree"; echo "- tracked changes: none"; } >> "$GITHUB_STEP_SUMMARY"
+          workflow_ref="${GITHUB_WORKFLOW_REF##*@}"
+          echo "workflow_evaluated_from=$workflow_ref"
+          if [ "$workflow_ref" != "refs/heads/main" ]; then
+            echo "::warning::this workflow was evaluated from '$workflow_ref', not refs/heads/main; acceptable for pre-merge candidate verification only"
+          fi
+          { echo "### Release candidate preflight"; echo "- candidate: $actual"; echo "- tree: $tree"; echo "- tracked changes: none"; echo "- workflow evaluated from: $workflow_ref"; } >> "$GITHUB_STEP_SUMMARY"
 
   classify-model-dependency:
     name: classify-model-dependency
@@ -319,17 +332,31 @@ jobs:
           want_code = int(props.get('VERSION_CODE', '0'))
           if not want_name or want_code < 1:
               sys.exit('version.properties is missing VERSION_NAME/VERSION_CODE')
-          metas = sorted(pathlib.Path('app/build/outputs/apk/debug').glob('output-metadata.json')) + \
-                  sorted(pathlib.Path('app/build/outputs/bundle/debug').glob('output-metadata.json'))
-          if len(metas) != 2:
-              sys.exit(f'expected both APK and AAB output metadata, found {metas}')
-          for meta_path in metas:
-              element = json.loads(meta_path.read_text())['elements'][0]
-              got_name, got_code = element['versionName'], int(element['versionCode'])
-              print(f'{meta_path}: versionCode={got_code} versionName={got_name}')
-              if got_name != want_name or got_code != want_code:
-                  sys.exit(f'::error::version identity mismatch in {meta_path}: expected {want_name}/{want_code}, got {got_name}/{got_code}')
-          print(f'artifact version identity OK: {want_name}/{want_code}')
+
+          # Scan the whole outputs tree: AGP does not place the bundle metadata
+          # at the same depth as the APK metadata, so classify by artifact
+          # extension rather than guessing a fixed path.
+          found = {'.apk': [], '.aab': []}
+          for meta_path in sorted(pathlib.Path('app/build/outputs').rglob('output-metadata.json')):
+              try:
+                  meta = json.loads(meta_path.read_text())
+              except Exception as exc:
+                  sys.exit(f'unreadable {meta_path}: {exc}')
+              for element in meta.get('elements', []):
+                  ext = pathlib.Path(element.get('outputFile', '')).suffix.lower()
+                  if ext in found:
+                      found[ext].append((meta_path, element))
+
+          for ext in ('.apk', '.aab'):
+              if not found[ext]:
+                  sys.exit(f'no {ext} artifact with version metadata found under app/build/outputs')
+              for meta_path, element in found[ext]:
+                  got_name = element.get('versionName')
+                  got_code = element.get('versionCode')
+                  print(f'{meta_path} [{ext}]: versionName={got_name} versionCode={got_code}')
+                  if got_name != want_name or int(got_code) != want_code:
+                      sys.exit(f'::error::version identity mismatch in {meta_path}: expected {want_name}/{want_code}, got {got_name}/{got_code}')
+          print(f'artifact version identity OK for APK and AAB: {want_name}/{want_code}')
           PY
       - name: Android lint
         working-directory: artifacts/weather-app/android
@@ -609,5 +636,5 @@ jobs:
               fail=1
             fi
           done
-          { echo "## Exact-SHA verification aggregate"; echo "- candidate: 4524ab575084895e8e6312b74a714c8ba2658385"; echo "- all gates: $([ "$fail" -eq 0 ] && echo PASS || echo FAIL)"; } >> "$GITHUB_STEP_SUMMARY"
+          { echo "## Exact-SHA verification aggregate"; echo "- candidate: ${{ inputs.candidate_sha }}"; echo "- all gates: $([ "$fail" -eq 0 ] && echo PASS || echo FAIL)"; } >> "$GITHUB_STEP_SUMMARY"
           test "$fail" -eq 0
