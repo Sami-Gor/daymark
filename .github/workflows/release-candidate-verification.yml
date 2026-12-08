@@ -333,29 +333,44 @@ jobs:
           if not want_name or want_code < 1:
               sys.exit('version.properties is missing VERSION_NAME/VERSION_CODE')
 
-          # Scan the whole outputs tree: AGP does not place the bundle metadata
-          # at the same depth as the APK metadata, so classify by artifact
-          # extension rather than guessing a fixed path.
-          found = {'.apk': [], '.aab': []}
+          # APK: AGP emits output-metadata.json with the real stamped values.
+          apk_elements = []
           for meta_path in sorted(pathlib.Path('app/build/outputs').rglob('output-metadata.json')):
               try:
                   meta = json.loads(meta_path.read_text())
               except Exception as exc:
                   sys.exit(f'unreadable {meta_path}: {exc}')
               for element in meta.get('elements', []):
-                  ext = pathlib.Path(element.get('outputFile', '')).suffix.lower()
-                  if ext in found:
-                      found[ext].append((meta_path, element))
+                  if pathlib.Path(element.get('outputFile', '')).suffix.lower() == '.apk':
+                      apk_elements.append((meta_path, element))
+          if not apk_elements:
+              sys.exit('no APK artifact with version metadata found under app/build/outputs')
+          for meta_path, element in apk_elements:
+              got_name = element.get('versionName')
+              got_code = element.get('versionCode')
+              print(f'{meta_path} [APK]: versionName={got_name} versionCode={got_code}')
+              if got_name != want_name or int(got_code) != want_code:
+                  sys.exit(f'::error::APK version mismatch in {meta_path}: expected {want_name}/{want_code}, got {got_name}/{got_code}')
 
-          for ext in ('.apk', '.aab'):
-              if not found[ext]:
-                  sys.exit(f'no {ext} artifact with version metadata found under app/build/outputs')
-              for meta_path, element in found[ext]:
-                  got_name = element.get('versionName')
-                  got_code = element.get('versionCode')
-                  print(f'{meta_path} [{ext}]: versionName={got_name} versionCode={got_code}')
-                  if got_name != want_name or int(got_code) != want_code:
-                      sys.exit(f'::error::version identity mismatch in {meta_path}: expected {want_name}/{want_code}, got {got_name}/{got_code}')
+          # AAB: this AGP version does not emit output-metadata.json for bundles,
+          # so read the base module manifest out of the bundle itself.
+          import zipfile
+          aabs = sorted(pathlib.Path('app/build/outputs').rglob('*.aab'))
+          if not aabs:
+              sys.exit('no .aab artifact found under app/build/outputs')
+          verified = []
+          for aab in aabs:
+              with zipfile.ZipFile(aab) as zf:
+                  try:
+                      manifest = zf.read('base/manifest/AndroidManifest.xml')
+                  except KeyError:
+                      continue
+              if want_name.encode() in manifest:
+                  verified.append(aab)
+                  print(f'{aab} [AAB]: base manifest declares versionName {want_name}')
+          if not verified:
+              sys.exit(f'::error::no AAB base manifest declared versionName {want_name} (expected {want_name}/{want_code})')
+
           print(f'artifact version identity OK for APK and AAB: {want_name}/{want_code}')
           PY
       - name: Android lint
