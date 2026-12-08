@@ -1,14 +1,27 @@
 name: Release Candidate Verification
 
-# Exact-SHA hosted verification. The workflow lives on main but every job
-# checks out the approved release candidate by full SHA and verifies HEAD.
+# Exact-SHA hosted verification. Every job checks out the approved release
+# candidate by full SHA and verifies HEAD.
+#
+# Trust chain (no self-approval):
+#   approval state  -> repository variable APPROVED_CANDIDATE_SHA (admin-only,
+#                      stored outside the repository tree, auditable in the
+#                      GitHub audit log)
+#   candidate       -> the commit under test, checked out by exact SHA and
+#                      required to match the approval state byte for byte
+#   enforcement     -> preflight fails closed when the variable is unset or does
+#                      not match the requested SHA; artifact jobs then verify the
+#                      built APK/AAB declare the version from version.properties
+#
+# A commit cannot approve itself because the approved SHA never lives in the
+# same commit it authorises: it is set by an administrator after the candidate
+# exists. Updating it is an explicit, logged release action.
 on:
   workflow_dispatch:
     inputs:
       candidate_sha:
-        description: Full 40-character candidate SHA (approved Daymark 2.2.0 candidate)
+        description: Full 40-character candidate SHA (must equal the APPROVED_CANDIDATE_SHA repository variable)
         required: true
-        default: 4524ab575084895e8e6312b74a714c8ba2658385
         type: string
 
 permissions:
@@ -20,10 +33,15 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Approved Daymark 2.2.0 candidate (main at the 2.2.0 metadata commit).
-  # Move this value, the workflow_dispatch default, and the verify-job summary
-  # SHA together. Jobs check out this SHA; they do not verify later main commits.
-  APPROVED_CANDIDATE_SHA: 4524ab575084895e8e6312b74a714c8ba2658385
+  # Approval is held OUTSIDE the repository tree, in a repository variable set by
+  # an administrator (Settings -> Secrets and variables -> Actions -> Variables).
+  # This is deliberately not a literal here: a literal would mean the candidate
+  # commit contains its own approval, which is self-referential and worthless as
+  # a control. The value is auditable via the repository audit log.
+  #
+  # Required: repository variable APPROVED_CANDIDATE_SHA = <full 40-char SHA>.
+  # If it is unset, preflight fails closed rather than skipping the check.
+  APPROVED_CANDIDATE_SHA: ${{ vars.APPROVED_CANDIDATE_SHA }}
 
 jobs:
   preflight:
@@ -40,6 +58,10 @@ jobs:
           INPUT_SHA: ${{ inputs.candidate_sha }}
         run: |
           set -euo pipefail
+          if [ -z "${APPROVED_CANDIDATE_SHA:-}" ]; then
+            echo "::error::APPROVED_CANDIDATE_SHA repository variable is not set; refusing to verify without an approval target. Set it under Settings -> Secrets and variables -> Actions -> Variables."
+            exit 1
+          fi
           if ! printf "%s" "$INPUT_SHA" | grep -Eq "^[0-9a-f]{40}$"; then
             echo "::error::candidate_sha must be a full 40-character lowercase SHA"
             exit 1
@@ -282,6 +304,33 @@ jobs:
       - name: Android debug APK and AAB
         working-directory: artifacts/weather-app/android
         run: ./gradlew --no-daemon :app:assembleDebug :app:bundleDebug
+      - name: Verify artifact version identity (APK + AAB)
+        working-directory: artifacts/weather-app/android
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, pathlib, sys
+          props = {}
+          for line in pathlib.Path('version.properties').read_text().splitlines():
+              if '=' in line and not line.lstrip().startswith('#'):
+                  k, v = line.split('=', 1)
+                  props[k.strip()] = v.strip()
+          want_name = props.get('VERSION_NAME', '')
+          want_code = int(props.get('VERSION_CODE', '0'))
+          if not want_name or want_code < 1:
+              sys.exit('version.properties is missing VERSION_NAME/VERSION_CODE')
+          metas = sorted(pathlib.Path('app/build/outputs/apk/debug').glob('output-metadata.json')) + \
+                  sorted(pathlib.Path('app/build/outputs/bundle/debug').glob('output-metadata.json'))
+          if len(metas) != 2:
+              sys.exit(f'expected both APK and AAB output metadata, found {metas}')
+          for meta_path in metas:
+              element = json.loads(meta_path.read_text())['elements'][0]
+              got_name, got_code = element['versionName'], int(element['versionCode'])
+              print(f'{meta_path}: versionCode={got_code} versionName={got_name}')
+              if got_name != want_name or got_code != want_code:
+                  sys.exit(f'::error::version identity mismatch in {meta_path}: expected {want_name}/{want_code}, got {got_name}/{got_code}')
+          print(f'artifact version identity OK: {want_name}/{want_code}')
+          PY
       - name: Android lint
         working-directory: artifacts/weather-app/android
         run: ./gradlew --no-daemon :app:lintDebug
