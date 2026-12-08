@@ -95,7 +95,7 @@ export default function Privacy() {
       <p>
         Those three Open-Meteo hosts are the complete set of servers Daymark&rsquo;s own code contacts.
         There is no analytics endpoint, no crash-reporting endpoint, no update check, and no
-        configuration fetch. The Android app does not download models, voices, or locality data at
+        configuration download. The Android app does not download models, voices, or locality data at
         runtime: they are packaged with the app. The Parakeet speech model is large enough that Google
         Play delivers it as an install-time asset pack, so Play &mdash; not a Daymark server &mdash;
         performs that one download under

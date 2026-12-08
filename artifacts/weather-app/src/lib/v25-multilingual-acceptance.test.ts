@@ -8,7 +8,7 @@
  *   3. the correct intent is selected;
  *   4. the relevant weather parameters are extracted;
  *   5. the correct, localized weather response is returned (mocked weather);
- *   6. offline narration is routed to local Kokoro with the locale's voice tag
+ *   6. offline narration is routed to local Kokoro in English (2.5.0) and reports the French/Spanish deferral
  *      and locale-specific number normalisation;
  *   7. errors, cancellation and interruption are handled.
  *
@@ -47,6 +47,7 @@ import {
   getIntentResponse,
   normalizeTranscript,
   resolveIntentTranscripts,
+  resolveWeekdayFromTranscript,
   type DaymarkIntentId,
   type DaymarkIntentResponse,
 } from './weather-intents';
@@ -102,8 +103,13 @@ const WEATHER = {
 } as unknown as WeatherPayload;
 
 /* What the app answers for a resolved transcript (AskDaymark's pipeline). */
-function answer(intents: DaymarkIntentId[], locale: Locale, unit: 'celsius' | 'fahrenheit' = 'celsius'): DaymarkIntentResponse {
-  const context = { locationName: 'London', unit, locale, now: NOW };
+function answer(
+  intents: DaymarkIntentId[],
+  locale: Locale,
+  unit: 'celsius' | 'fahrenheit' = 'celsius',
+  weekday: number | null = null,
+): DaymarkIntentResponse {
+  const context = { locationName: 'London', unit, locale, now: NOW, weekday };
   return intents.length > 1 ? getCombinedIntentResponse(intents, WEATHER, context) : getIntentResponse(intents[0], WEATHER, context);
 }
 
@@ -124,6 +130,14 @@ const EXPECTED_PARAMETERS: Record<DaymarkIntentId, (data: Record<string, any>) =
   [DAYMARK_INTENTS.hours]: (data) => expect(data.hours?.[0]).toMatchObject({ time: '2026-09-11T13:00', temperature: 18 }),
   [DAYMARK_INTENTS.tomorrow]: (data) => expect(data).toMatchObject({ date: '2026-09-12', high: 17, low: 10, precipitationProbabilityMax: 90 }),
   [DAYMARK_INTENTS.today]: (data) => expect(data.current).toMatchObject({ temperature: 18 }),
+  // Weekday needs the calendar weekday from the transcript, exactly as
+  // AskDaymark supplies it (resolveWeekdayFromTranscript).
+  [DAYMARK_INTENTS.weekday]: (data) => expect(data).toMatchObject({
+    available: true, date: '2026-09-12', weekday: 6, high: 17, low: 10, precipitationProbabilityMax: 90,
+  }),
+  // The fixture weather has no snowfall, so the snow answer is the explicit
+  // "not snowing" branch rather than an unavailable one.
+  [DAYMARK_INTENTS.snow]: (data) => expect(data).toMatchObject({ available: true, kind: 'rain', expected: true }),
 };
 
 /* Numbers the spoken answer must contain for each intent. */
@@ -137,6 +151,8 @@ const SPOKEN_NUMBERS: Record<DaymarkIntentId, string[]> = {
   [DAYMARK_INTENTS.hours]: ['18', '16'],
   [DAYMARK_INTENTS.tomorrow]: ['17', '10', '90'],
   [DAYMARK_INTENTS.today]: ['18', '19', '11'],
+  [DAYMARK_INTENTS.weekday]: ['17', '10', '90'],
+  [DAYMARK_INTENTS.snow]: [],
 };
 
 const DEGREE_WORDS: Record<Locale, string> = { en: 'degrees Celsius', fr: 'degrés Celsius', es: 'grados Celsius' };
@@ -213,7 +229,7 @@ describe.each(LOCALES)('V2.5 acceptance (%s)', (locale) => {
       expect(sorted(intents)).toEqual(sorted(command.intents));
 
       // 4. parameters
-      const response = answer(intents, locale);
+      const response = answer(intents, locale, 'celsius', resolveWeekdayFromTranscript(question));
       for (const intent of intents) EXPECTED_PARAMETERS[intent](dataFor(response, intent));
 
       // 5. localized response with the extracted values
@@ -256,10 +272,14 @@ describe.each(LOCALES)('V2.5 acceptance (%s)', (locale) => {
   });
 
   describe('6. offline narration', () => {
-    it('selects the local Kokoro engine for the locale', () => {
+    it('selects local Kokoro for English and reports the deferred voices otherwise', () => {
       const selection = selectSpeechEngine({ isNativePlatform: true, platform: 'android', lang: TTS_LANGS[locale], nativeAvailable: true });
-      expect(selection.engine).toBe('kokoro');
-      expect(selection.reason).toBe({ en: 'native-english', fr: 'native-french', es: 'native-spanish' }[locale]);
+      if (locale === 'en') {
+        expect(selection).toEqual({ engine: 'kokoro', reason: 'native-english' });
+      } else {
+        // OD-3: French/Spanish narration ships in V2.5.1, not 2.5.0.
+        expect(selection).toEqual({ engine: 'unavailable', reason: 'french-spanish-unavailable' });
+      }
     });
 
     it.each(commands.slice(0, 18).map((command) => [command.id, command] as const))('narrates the %s answer through local Kokoro', async (_id, command) => {
@@ -269,6 +289,13 @@ describe.each(LOCALES)('V2.5 acceptance (%s)', (locale) => {
       const onEnd = vi.fn();
       const onError = vi.fn();
       await router.speak(response.spokenText, TTS_LANGS[locale], { onEnd, onError });
+      if (locale !== 'en') {
+        // English-only V2.5.0: the deferral is surfaced before synthesis and
+        // native speech is never asked to synthesise a voice we do not ship.
+        expect(nativeVoice.speak).not.toHaveBeenCalled();
+        expect(onError).toHaveBeenCalledWith('french-spanish-unavailable');
+        return;
+      }
       expect(onError).not.toHaveBeenCalled();
       expect(nativeVoice.speak).toHaveBeenCalledTimes(1);
       const [narration, lang] = nativeVoice.speak.mock.calls[0] as [string, string];
@@ -335,6 +362,22 @@ describe.each(LOCALES)('V2.5 acceptance (%s)', (locale) => {
     });
 
     it('stopping narration mid-utterance does not report a normal finish', async () => {
+      if (locale !== 'en') {
+        // OD-3: no French/Spanish synthesis in V2.5.0. The deferral must be
+        // reported and native stop must not be called for an utterance that
+        // never started.
+        const deferredVoice = {
+          isAvailable: vi.fn().mockResolvedValue({ available: true }),
+          speak: vi.fn(),
+          stop: vi.fn().mockResolvedValue(undefined),
+        };
+        const deferredRouter = createSpeechRouter({ isNativePlatform: true, platform: 'android', applicationId: 'io.github.sami_gor.daymark' }, deferredVoice);
+        const onError = vi.fn();
+        await deferredRouter.speak(answer([DAYMARK_INTENTS.today], locale).spokenText, TTS_LANGS[locale], { onError });
+        expect(deferredVoice.speak).not.toHaveBeenCalled();
+        expect(onError).toHaveBeenCalledWith('french-spanish-unavailable');
+        return;
+      }
       let settle!: (value: { completed: boolean; cancelled: boolean }) => void;
       const nativeVoice = {
         isAvailable: vi.fn().mockResolvedValue({ available: true }),

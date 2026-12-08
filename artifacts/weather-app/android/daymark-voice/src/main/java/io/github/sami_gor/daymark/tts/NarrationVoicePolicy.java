@@ -7,19 +7,21 @@ import java.util.List;
 /**
  * Pure voice-selection policy for the bundled Kokoro engine.
  *
- * <p>V2.5 production narration is offline and supports English, French and
- * Latin American Spanish. The engine is <b>Kokoro</b> (Apache-2.0 runtime and
- * model); it is not Piper. French and Spanish use {@code ff_siwis} and
- * {@code em_alex} respectively, with the MIT-licensed {@code piper-plus-g2p}
- * phonemiser compiled into the native library. English keeps its existing
+ * <p>V2.5.0 narration is offline and English-only (owner decision OD-3): the
+ * release packages {@code bm_fable} only. The engine is <b>Kokoro</b>
+ * (Apache-2.0 runtime and model); it is not Piper. French and Spanish use
+ * {@code ff_siwis} and {@code em_alex} respectively, with the MIT-licensed
+ * {@code piper-plus-g2p} phonemiser compiled into the native library; those
+ * voices and that routing ship in V2.5.1, gated by
+ * {@code MULTILINGUAL_NARRATION}. English keeps its existing
  * {@code bm_fable} path and English G2P ownership.
  *
- * <p>{@code MULTILINGUAL_NARRATION} is a build-time rollback switch, not a
- * production capability gate: both release and debug builds compile it to
- * {@code true}. Passing {@code false} models the English-only rollback build
- * and must reject French/Spanish before synthesis. Keeping the rules in a
- * plain Java class means JVM tests can pin both configurations without loading
- * the JNI library or an Android context.
+ * <p>{@code MULTILINGUAL_NARRATION} is the build-time capability gate. Both
+ * release and debug builds compile it to {@code false} for V2.5.0, so French
+ * and Spanish requests are rejected before synthesis instead of failing at
+ * runtime for a missing voice. V2.5.1 flips it to {@code true}. Keeping the
+ * rules in a plain Java class means JVM tests can pin both configurations
+ * without loading the JNI library or an Android context.
  */
 public final class NarrationVoicePolicy {
 

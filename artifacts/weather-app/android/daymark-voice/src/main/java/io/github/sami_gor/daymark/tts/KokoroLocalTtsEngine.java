@@ -22,8 +22,8 @@ import io.github.sami_gor.daymark.voice.BuildConfig;
  * Kokoro (pguso/kokoro) implementation of {@link LocalTtsEngine}.
  *
  * <p>This is the genuine Kokoro engine, not Piper. The 92 MB quantized Kokoro
- * model and the English, French and Latin American Spanish voice packs ship as
- * APK assets; on first initialization they are copied into the app's files
+ * model and, from V2.5.1, the English, French and Latin American Spanish voice
+ * packs ship as APK assets (V2.5.0 packages the English voice only); on first initialization they are copied into the app's files
  * directory because Kokoro loads them from paths. Synthesis runs through a
  * minimal Rust JNI bridge (libkokoro_jni.so) with ONNX Runtime statically
  * linked; nothing is downloaded at runtime.
@@ -33,9 +33,11 @@ import io.github.sami_gor.daymark.voice.BuildConfig;
  * data is compiled into libkokoro_jni.so. No eSpeak source or data ships.
  * French and Spanish use the MIT-licensed piper-plus-g2p 0.5.3 phonemiser and
  * the ff_siwis/em_alex Kokoro voice packs; the engine is Kokoro, not Piper.
- * Both release and debug builds compile {@code MULTILINGUAL_NARRATION = true}
- * and materialise all three voices; {@code false} remains an English-only
- * rollback configuration.
+ * V2.5.0 compiles {@code MULTILINGUAL_NARRATION = false} in both release and
+ * debug, so only the English {@code bm_fable} voice is materialised and French
+ * or Spanish narration is rejected before synthesis with an "Unsupported
+ * narration language" error. V2.5.1 flips the flag to {@code true} and
+ * materialises all three voices.
  */
 public final class KokoroLocalTtsEngine implements LocalTtsEngine {
 

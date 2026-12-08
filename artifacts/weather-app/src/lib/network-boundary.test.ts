@@ -58,6 +58,8 @@ const NAVIGATION_HOSTS = [
   'www.cloudflare.com',
   'www.geonames.org',
   'huggingface.co',
+  // Google Play data-safety link added to the privacy pages for V2.5.0.
+  'policies.google.com',
 ] as const;
 
 const headersFile = path.join(appRoot, 'public', '_headers');

@@ -19,11 +19,16 @@ android {
     }
 
     buildTypes {
+        // V2.5.0 ships English-only narration (owner decision OD-3). French
+        // (ff_siwis) and Spanish (em_alex) narration is deferred to V2.5.1;
+        // this is the single switch that enables it. Both variants are pinned
+        // to the same value so a debug build cannot silently diverge from the
+        // release behaviour that the JVM voice-policy tests assert.
         debug {
-            buildConfigField "boolean", "MULTILINGUAL_NARRATION", "true"
+            buildConfigField "boolean", "MULTILINGUAL_NARRATION", "false"
         }
         release {
-            buildConfigField "boolean", "MULTILINGUAL_NARRATION", "true"
+            buildConfigField "boolean", "MULTILINGUAL_NARRATION", "false"
         }
     }
 
