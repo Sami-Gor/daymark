@@ -21,13 +21,31 @@ runs:
         rustup override set 1.98.1
         rustc -V
 
+    # `yes | sdkmanager` fails under `set -o pipefail`: sdkmanager closes stdin
+    # when it is done, `yes` dies of SIGPIPE, and the pipeline reports 1 even
+    # though the install succeeded. The NDK is also preinstalled on some runner
+    # images, where the install is an immediate no-op. So: run sdkmanager
+    # without a stdin feeder, and judge success by the directory the build
+    # actually consumes.
     - name: Install Android NDK 29.0.14206865
       shell: bash
       run: |
         set -euo pipefail
-        sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
-        yes | "$sdk/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.14206865" >/dev/null
-        echo "ANDROID_NDK_HOME=$sdk/ndk/29.0.14206865" >> "$GITHUB_ENV"
+        sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+        if [ -z "$sdk" ]; then
+          echo "::error::neither ANDROID_SDK_ROOT nor ANDROID_HOME is set; cannot install the NDK"
+          exit 1
+        fi
+        ndk_dir="$sdk/ndk/29.0.14206865"
+        if [ ! -d "$ndk_dir" ]; then
+          "$sdk/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.14206865"
+        fi
+        if [ ! -f "$ndk_dir/source.properties" ]; then
+          echo "::error::NDK 29.0.14206865 is not installed at $ndk_dir"
+          exit 1
+        fi
+        echo "ANDROID_NDK_HOME=$ndk_dir" >> "$GITHUB_ENV"
+        echo "using NDK $ndk_dir"
 
     - name: Build Kokoro JNI from source
       shell: bash

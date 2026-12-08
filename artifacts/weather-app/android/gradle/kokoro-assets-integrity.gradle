@@ -483,8 +483,13 @@ def isGuardedTask = { String name ->
             // bundleDebug is a real AGP task (a debug AAB) and a debug build
             // without the native library is just as broken, so it is gated too.
             name == 'bundleDebug' ||
-            (name.startsWith('package') && (name.contains('Release') || name.contains('Debug'))) ||
             name.startsWith('lintVitalRelease')
+    // No `package*` pattern here on purpose. A glob like
+    // `name.startsWith('package') && name.contains('Debug')` also matches
+    // `packageDebugResources`, which AGP puts on the classpath of every
+    // compile and unit-test task, so the ~93 MB payload became a prerequisite
+    // of `testDebugUnitTest`. `assemble*`/`bundle*` transitively depend on the
+    // real `packageDebug`/`packageRelease`, so nothing is left ungated.
 }
 
 // Only real packaging tasks are finalized: finalizing a pre-build hook would
@@ -499,9 +504,11 @@ def isPackagingTask = { String name ->
 tasks.matching { isGuardedTask(it.name) }.configureEach {
     dependsOn verifyKokoroReleaseAssets
 }
-tasks.matching { isPackagingTask(it.name) }.configureEach {
-    finalizedBy verifyKokoroArchiveAssets
-}
+// The archive finalizer is attached only to the app's packaging tasks, below.
+// Attaching it here as well would run it after the library's own
+// `assembleDebug`/`assembleRelease`, which AGP can schedule inside the app's
+// build graph before :app has produced any APK/AAB - and the check now fails
+// closed when it finds no archive, so that ordering would fail a good build.
 
 // :app is where the APK/AAB is actually produced, so its packaging tasks must
 // depend on the gate directly and not only through the module graph.

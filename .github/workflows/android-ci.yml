@@ -162,8 +162,14 @@ jobs:
         run: |
           set -euo pipefail
           sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
-          yes | "$sdk/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.14206865" >/dev/null
-          echo "ANDROID_NDK_HOME=$sdk/ndk/29.0.14206865" >> "$GITHUB_ENV"
+          ndk_dir="$sdk/ndk/29.0.14206865"
+          # No `yes |`: sdkmanager closes stdin when it finishes, `yes` dies of
+          # SIGPIPE and `pipefail` turns a successful install into a red step.
+          if [ ! -d "$ndk_dir" ]; then
+            "$sdk/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.14206865"
+          fi
+          test -f "$ndk_dir/source.properties"
+          echo "ANDROID_NDK_HOME=$ndk_dir" >> "$GITHUB_ENV"
 
       - name: Build Kokoro JNI from source
         run: android/kokoro-poc/scripts/build-kokoro-android.sh
