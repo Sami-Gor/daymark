@@ -28,6 +28,9 @@ on:
       # Kokoro JNI sources, lockfile and G2P patches are built in CI too.
       - 'android/kokoro-poc/rust/**'
       - 'android/kokoro-poc/patches/**'
+      # The package verifier and its tests decide whether the built artifacts
+      # pass, so a change to them has to rebuild and re-verify.
+      - 'scripts/ci/**'
       - 'pnpm-lock.yaml'
       - '.github/workflows/android-ci.yml'
 
@@ -111,25 +114,23 @@ jobs:
 
       # Preflight for the failure above. Gradle reports a missing local AAR
       # late and by path only, which reads as an obscure build break; fail here
-      # instead, naming the script that installs it, as soon as the module
-      # actually declares the runtime.
+      # instead.
       #
-      # The Parakeet *model* is not needed for JVM tests or lint. It is fetched
+      # This used to grep build.gradle for "libs/sherpa-onnx-.*\.aar", which
+      # never matched because the module consumes
+      # files("libs/${sherpaAarPackagedName}"), so it logged "nothing to verify"
+      # on every run. The verifier resolves the packaged AAR name from
+      # gradle/sherpa-aar-integrity.gradle, requires build.gradle to consume
+      # exactly that name, and checks the file against the committed pin.
+      #
+      # The Parakeet model is not needed for JVM tests or lint. It is fetched
       # below, after those tests, because packaging an APK/AAB that ships the
       # install-time Parakeet asset pack requires the verified model files.
-      - name: Verify the sherpa-onnx runtime
+      - name: Verify the sherpa-onnx runtime is installed and pinned
         run: |
-          module=artifacts/weather-app/android/daymark-voice
-          if ! grep -q "libs/sherpa-onnx-.*\.aar" "$module/build.gradle" 2>/dev/null; then
-            echo "::notice::$module does not declare the sherpa-onnx runtime on this branch; nothing to verify."
-            exit 0
-          fi
-          if ! compgen -G "$module/libs/sherpa-onnx-*.aar" >/dev/null; then
-            echo "error: $module declares the sherpa-onnx runtime but no AAR is installed." >&2
-            echo "       run android/kokoro-poc/scripts/fetch-sherpa-onnx.sh before Gradle." >&2
-            exit 1
-          fi
-          ls -l "$module"/libs/sherpa-onnx-*.aar
+          python3 scripts/ci/verify_android_package.py sherpa \
+            --android-dir artifacts/weather-app/android \
+            --preflight-only
 
       # The committed JVM unit tests guard the minimum-WebView gate that
       # decides whether the WebView loads the bundle at all.
@@ -218,6 +219,54 @@ jobs:
             artifacts/weather-app/android/app/build/outputs/apk/debug/app-debug.apk
             artifacts/weather-app/android/app/build/outputs/apk/debug/apk-sha256.txt
           if-no-files-found: error
+
+      # Both packaged artifacts must declare the version identity from
+      # android/version.properties: the APK through AGP's output-metadata.json,
+      # the AAB through its base manifest (decoded as aapt2 protobuf, both
+      # versionName and versionCode, no substring matching).
+      - name: Verify artifact version identity (APK and AAB)
+        run: |
+          python3 scripts/ci/verify_android_package.py identity \
+            --android-dir artifacts/weather-app/android \
+            --json "$RUNNER_TEMP/artifact-identity.json"
+
+      # Fails closed when a required Kokoro asset is absent from the package, or
+      # when the sherpa-onnx native payload is missing from the APK/AAB.
+      - name: Verify the packaged sherpa-onnx runtime and Kokoro assets
+        run: |
+          python3 scripts/ci/verify_android_package.py sherpa \
+            --android-dir artifacts/weather-app/android
+          python3 scripts/ci/verify_android_package.py kokoro \
+            --android-dir artifacts/weather-app/android
+
+      - name: Stage verified artifacts and generate build provenance
+        run: |
+          out="$RUNNER_TEMP/android-ci-artifacts-${{ github.sha }}"
+          python3 scripts/ci/verify_android_package.py stage \
+            --android-dir artifacts/weather-app/android \
+            --out-dir "$out" \
+            --commit-sha "${{ github.sha }}" \
+            --gradle-tasks ':app:assembleDebug :app:bundleDebug :app:assembleRelease :app:bundleRelease'
+          echo "staged into $out"
+
+      - name: Upload verified Android artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-ci-artifacts-${{ github.sha }}
+          path: ${{ runner.temp }}/android-ci-artifacts-${{ github.sha }}/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload build provenance
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-ci-build-provenance-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/android-ci-artifacts-${{ github.sha }}/provenance.json
+            ${{ runner.temp }}/android-ci-artifacts-${{ github.sha }}/BUILD-PROVENANCE.txt
+            ${{ runner.temp }}/android-ci-artifacts-${{ github.sha }}/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
 
       # Android Lint. `warningsAsErrors` stays off: the project has warnings
       # today, and the gate is there to catch new *errors*.

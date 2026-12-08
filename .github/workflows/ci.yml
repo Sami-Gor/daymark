@@ -171,6 +171,12 @@ jobs:
         run: |
           ruby -e 'require "yaml"; Dir[".github/workflows/*.yml"].sort.each { |f| Psych.parse_file(f); puts "yaml ok: " + f }'
 
+      # A `run:` block is opaque to the YAML parser: a broken shell or python
+      # snippet is only discovered when the job runs. Check it here, on every
+      # PR, instead of on the release candidate it was meant to verify.
+      - name: Validate embedded shell and python in workflows
+        run: python3 scripts/ci/check_workflow_embeds.py
+
   model:
     name: model-dependent
     needs: classify
