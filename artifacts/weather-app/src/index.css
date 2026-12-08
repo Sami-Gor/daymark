@@ -170,12 +170,22 @@
 }
 
 .weather-app {
-  min-height: 100dvh;
+  /* `dvh` is Chrome 108+; the stock Android WebView floor is Chrome 74/91, so
+     keep a viewport-unit fallback in a separate rule — a duplicate
+     declaration would be collapsed away by the CSS minifier. */
+  min-height: 100vh;
   overflow: hidden;
   background:
     radial-gradient(circle at 83% 7%, hsl(48 94% 67% / .14), transparent 24rem),
     radial-gradient(circle at 0% 74%, hsl(199 65% 43% / .08), transparent 28rem),
     hsl(var(--background));
+}
+/* Progressive enhancement for viewport units added in Chrome 108: `dvh`
+   tracks the mobile URL bar. Older WebViews keep the `100vh` rule above. */
+@supports (min-height: 100dvh) {
+  .weather-app {
+    min-height: 100dvh;
+  }
 }
 .weather-app::before {
   content: '';
