@@ -89,13 +89,13 @@ export function AskDaymark({ weather, place, unit, narrationActive, speak, stopS
       if (spokenWeather.kind === 'not-found') {
         const answer = t('ask.placeNotFound', { place: spokenWeather.requestedName });
         setExchange({ question, answer });
-        pendingSpoken.current = answer;
+        pendingSpoken.current = { text: answer, lang: TTS_LANGS[locale] };
         return;
       }
       if (spokenWeather.kind === 'unavailable') {
         const answer = t('ask.placeUnavailable', { place: spokenWeather.requestedName || t('ask.placeSearchUnavailable') });
         setExchange({ question, answer });
-        pendingSpoken.current = answer;
+        pendingSpoken.current = { text: answer, lang: TTS_LANGS[locale] };
         return;
       }
       responseWeather = spokenWeather.weather;
@@ -112,7 +112,7 @@ export function AskDaymark({ weather, place, unit, narrationActive, speak, stopS
       ? getCombinedIntentResponse(intents, responseWeather, context)
       : getIntentResponse(intents[0], responseWeather, context);
     setExchange({ question, answer: response.spokenText });
-    pendingSpoken.current = response.spokenText;
+    pendingSpoken.current = { text: response.spokenText, lang: TTS_LANGS[locale] };
   };
 
   const ask = () => {
