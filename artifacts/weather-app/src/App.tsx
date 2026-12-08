@@ -43,6 +43,9 @@ import { createWeatherRequestGate } from '@/lib/weather-requests';
 import { useLocale } from '@/hooks/use-locale';
 import { useUnit } from '@/hooks/use-unit';
 import { useWidgetForecastSync } from '@/hooks/use-widget-forecast-sync';
+import { WidgetIntro } from '@/components/weather/WidgetIntro';
+import { introDecision, readWidgetIntroFlag, writeWidgetIntroFlag } from '@/lib/widget-intro';
+import { widgetHasPlaced } from '@/lib/widget-sync';
 
 const LONDON = { name: 'London', admin1: 'England', country: 'United Kingdom', latitude: 51.5074, longitude: -0.1278 };
 
@@ -58,6 +61,8 @@ function Home() {
   const requestGate = useRef(createWeatherRequestGate()).current;
   const selectionId = useRef(0);
   const isAndroidNative = Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+  const [widgetIntroOpen, setWidgetIntroOpen] = useState(false);
+  const widgetIntroDecided = useRef(false);
 
   const loadWeather = useCallback(async (
     nextPlace: Place,
@@ -205,10 +210,29 @@ function Home() {
   const privacyHref = locale === 'fr' ? '/fr/privacy' : locale === 'es' ? '/es/privacy' : '/privacy';
   useWidgetForecastSync(weather, place, unit, locale);
 
+  useEffect(() => {
+    if (!weather || !isAndroidNative || widgetIntroDecided.current) return undefined;
+    let cancel = false;
+    void (async () => {
+      const placed = await widgetHasPlaced();
+      if (cancel) return;
+      const decision = introDecision({
+        isAndroid: true,
+        weatherReady: true,
+        flag: readWidgetIntroFlag(),
+        widgetsPlaced: placed,
+      });
+      if (decision === 'record-added') writeWidgetIntroFlag('added');
+      if (decision === 'show') setWidgetIntroOpen(true);
+      widgetIntroDecided.current = true;
+    })();
+    return () => { cancel = true; };
+  }, [weather, isAndroidNative]);
+
   return (
     <div className="weather-app">
       <div className="app-shell">
-        <TopBar unit={unit} onUnitChange={setUnit} onFindMe={() => findMe()} isLocating={isLocating} isRefreshing={isRefreshing} />
+        <TopBar unit={unit} onUnitChange={setUnit} onFindMe={() => findMe()} isLocating={isLocating} isRefreshing={isRefreshing} onAddWidget={isAndroidNative ? () => setWidgetIntroOpen(true) : undefined} />
 
         {locationFailure && (
           <div className="refresh-error" role="alert" data-testid="location-notice">
@@ -265,6 +289,9 @@ function Home() {
           <p className="web-demo-note" data-testid="web-demo-note">
             {t('demo.webLimited')}
           </p>
+        )}
+        {isAndroidNative && (
+          <WidgetIntro open={widgetIntroOpen} weather={weather} place={place} unit={unit} onClose={() => setWidgetIntroOpen(false)} />
         )}
         <footer className="footer-note"><span><CalendarDays size={11} style={{ verticalAlign: 'middle', marginRight: 5 }} /> {t('footer.by')}</span><span className="footer-links"><a href="https://open-meteo.com/" target="_blank" rel="noreferrer" data-testid="link-open-meteo">open-meteo.com</a><Link href={privacyHref} data-testid="link-privacy">{t('footer.privacy')}</Link></span></footer>
       </div>

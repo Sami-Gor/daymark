@@ -406,6 +406,19 @@ const en = {
   'ask.error.emptyTranscript': "I heard you, but I couldn't make out any words. Tap Ask Daymark and try again.",
   'ask.error.decodeFailed': 'Voice recognition failed on this device. Tap Ask Daymark to try again.',
   'ask.error.modelRejected': "The on-device voice model couldn't be used for this recording, so nothing was transcribed. You can still use Daymark without voice input.",
+  'widgetIntro.title': 'Your weather, at a glance',
+  'widgetIntro.body': 'See your weather, air quality, UV and daylight times directly from your home screen.',
+  'widgetIntro.add': 'Add widget',
+  'widgetIntro.notNow': 'Not now',
+  'widgetIntro.notAdded': 'The widget was not added',
+  'widgetIntro.unsupported': 'This home screen can’t add the widget from the app',
+  'widgetIntro.manual': 'Long-press the home screen, open Widgets, and choose Daymark weather.',
+  'widgetIntro.topBar': 'Add home-screen widget',
+  'widgetIntro.updated': 'Updated',
+  'widgetIntro.justNow': 'just now',
+  'widgetIntro.metricAir': 'Air',
+  'widgetIntro.metricUv': 'UV',
+  'widgetIntro.metricDew': 'Dew',
 } as const;
 
 export type TranslationKey = keyof typeof en;

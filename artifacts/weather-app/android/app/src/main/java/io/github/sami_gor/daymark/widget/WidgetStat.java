@@ -20,6 +20,7 @@ public enum WidgetStat {
     AIR_QUALITY("air_quality", R.string.widget_stat_air),
     PRESSURE("pressure", R.string.widget_stat_pressure),
     VISIBILITY("visibility", R.string.widget_stat_visibility),
+    DEW_POINT("dew_point", R.string.widget_stat_dew),
     SUN("sun", R.string.widget_stat_sun);
 
     private final String key;
@@ -41,8 +42,7 @@ public enum WidgetStat {
     /** Sensible initial selection; every statistic remains available in configuration. */
     public static List<WidgetStat> defaults() {
         return Collections.unmodifiableList(Arrays.asList(
-                TEMPERATURE, FEELS_LIKE, HUMIDITY, WIND, RAIN_PROBABILITY,
-                HOURLY, UV_INDEX, SUN));
+                TEMPERATURE, AIR_QUALITY, UV_INDEX, DEW_POINT, SUN, HOURLY));
     }
 
     public static List<WidgetStat> parse(String serialized) {

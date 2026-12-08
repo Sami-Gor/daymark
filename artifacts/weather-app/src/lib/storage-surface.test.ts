@@ -59,10 +59,11 @@ describe('persisted storage surface', () => {
       .sort();
     // Exactly two reviewed owners: a new module touching localStorage must
     // fail this test and be added here deliberately.
-    expect(owners).toEqual(['src/lib/i18n.ts', 'src/lib/unit-preference.ts']);
+    expect(owners).toEqual(['src/lib/i18n.ts', 'src/lib/unit-preference.ts', 'src/lib/widget-intro.ts']);
     const keyConstantByOwner: Record<string, string> = {
       'src/lib/i18n.ts': 'LOCALE_STORAGE_KEY',
       'src/lib/unit-preference.ts': 'UNIT_STORAGE_KEY',
+      'src/lib/widget-intro.ts': 'WIDGET_INTRO_KEY',
     };
     for (const file of owners) {
       const source = readFileSync(path.join(projectRoot, file), 'utf8');

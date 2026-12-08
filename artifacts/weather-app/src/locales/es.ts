@@ -386,6 +386,19 @@ const es: Record<TranslationKey, string> = {
   'ask.error.emptyTranscript': 'Te he oído, pero no he podido reconocer palabras. Toca Preguntar a Daymark e inténtalo otra vez.',
   'ask.error.decodeFailed': 'El reconocimiento de voz falló en este dispositivo. Toca Preguntar a Daymark e inténtalo de nuevo.',
   'ask.error.modelRejected': 'No se pudo usar el modelo de voz del dispositivo para esta grabación, así que no se transcribió nada. Puedes seguir usando Daymark sin voz.',
+  'widgetIntro.title': 'Tu tiempo, de un vistazo',
+  'widgetIntro.body': 'Consulta el tiempo, la calidad del aire, el índice UV y las horas de luz desde la pantalla de inicio.',
+  'widgetIntro.add': 'Añadir widget',
+  'widgetIntro.notNow': 'Ahora no',
+  'widgetIntro.notAdded': 'El widget no se ha añadido',
+  'widgetIntro.unsupported': 'Esta pantalla de inicio no puede añadir el widget desde la aplicación',
+  'widgetIntro.manual': 'Mantén pulsada la pantalla de inicio, abre Widgets y elige Tiempo Daymark.',
+  'widgetIntro.topBar': 'Añadir el widget de la pantalla de inicio',
+  'widgetIntro.updated': 'Actualizado',
+  'widgetIntro.justNow': 'ahora mismo',
+  'widgetIntro.metricAir': 'Aire',
+  'widgetIntro.metricUv': 'UV',
+  'widgetIntro.metricDew': 'Rocío',
 };
 
 export default es;

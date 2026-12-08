@@ -240,7 +240,10 @@ function javaOffenders(files: string[], rootForRelative: string): string[] {
   ];
   const offenders: string[] = [];
   for (const file of files) {
-    const code = stripJavaComments(readFileSync(file, 'utf8'));
+    // The widget formatter unit test names a JDK XML parser feature. That URI is
+    // not a request and must not be treated as a network client.
+    const code = stripJavaComments(readFileSync(file, 'utf8'))
+      .replaceAll('http://apache.org/xml/features/disallow-doctype-decl', 'XML_PARSER_FEATURE');
     for (const token of tokens) {
       if (code.includes(token)) offenders.push(`${path.relative(rootForRelative, file)}: ${token}`);
     }

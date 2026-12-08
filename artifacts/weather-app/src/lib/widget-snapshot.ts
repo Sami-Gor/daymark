@@ -11,11 +11,15 @@ export type WidgetHourSnapshot = {
   time: string | null;
   temperatureC: number | null;
   precipitationProbability: number | null;
+  weatherCode: number | null;
+  now: boolean;
 };
 
 export type WidgetSnapshot = {
   unit: Unit;
   placeName: string;
+  country: string | null;
+  countryCode: string | null;
   fetchedAt: number;
   condition: string;
   aqiLabel: string | null;
@@ -30,7 +34,9 @@ export type WidgetSnapshot = {
   aqi: number | null;
   pressureHpa: number | null;
   visibilityKm: number | null;
+  dewPointC: number | null;
   weatherCode: number | null;
+  isDay: boolean | null;
   sunrise: string | null;
   sunset: string | null;
   hourly: WidgetHourSnapshot[];
@@ -55,6 +61,22 @@ function at(values: ReadonlyArray<number | null> | null | undefined, index: numb
   return finite(values[index]);
 }
 
+export function widgetHourKey(value: string | null | undefined): string | null {
+  if (!value || value.length < 13 || value.charAt(10) !== 'T') return null;
+  return value.slice(0, 13);
+}
+
+export function widgetPlaceLabel(city: string | null | undefined, country?: string | null, countryCode?: string | null): string {
+  const name = text(city) ?? '';
+  if (!name) return '';
+  const code = (countryCode ?? '').trim().toUpperCase();
+  const region = (country ?? '').trim();
+  const uk = code === 'GB' || code === 'UK' || /^(united kingdom|uk|great britain|britain)$/i.test(region);
+  if (uk) return /,\s*UK$/i.test(name) ? name : `${name}, UK`;
+  if (!region || name.toLowerCase().includes(region.toLowerCase())) return name;
+  return `${name}, ${region}`;
+}
+
 /** Index of the current hour, or the latest hour at or before currentTime. */
 export function widgetHourIndex(times: ReadonlyArray<string | null> | null | undefined, currentTime: string | null | undefined): number {
   if (!times || times.length === 0) return 0;
@@ -70,6 +92,8 @@ export function widgetHourIndex(times: ReadonlyArray<string | null> | null | und
 export function buildWidgetSnapshot(input: {
   weather: WeatherPayload;
   placeName: string;
+  country?: string | null;
+  countryCode?: string | null;
   unit: Unit;
   locale: Locale;
   fetchedAt: number;
@@ -82,20 +106,27 @@ export function buildWidgetSnapshot(input: {
   const weatherCode = finite(current.weather_code);
   const aqi = finite(input.weather.airQuality?.current?.us_aqi);
   const visibilityMetres = at(hourly.visibility, index);
+  const currentHour = widgetHourKey(current.time ?? null);
   const hours: WidgetHourSnapshot[] = [];
   const hourCount = Math.min(MAX_HOURLY, Math.max(0, times.length - index));
   for (let offset = 0; offset < hourCount; offset += 1) {
     const hourIndex = index + offset;
+    const hourTime = text(times[hourIndex] ?? null);
     hours.push({
-      time: text(times[hourIndex] ?? null),
+      time: hourTime,
       temperatureC: at(hourly.temperature_2m, hourIndex),
       precipitationProbability: at(hourly.precipitation_probability, hourIndex),
+      weatherCode: at(hourly.weather_code, hourIndex),
+      now: currentHour != null && widgetHourKey(hourTime) === currentHour,
     });
   }
+  const dayFlag = (current as { is_day?: unknown }).is_day;
 
   return {
     unit: input.unit === 'fahrenheit' ? 'fahrenheit' : 'celsius',
     placeName: text(input.placeName) ?? '',
+    country: text(input.country ?? null),
+    countryCode: text(input.countryCode ?? null),
     fetchedAt: Number.isFinite(input.fetchedAt) && input.fetchedAt > 0 ? Math.floor(input.fetchedAt) : 0,
     condition: weatherCode == null
       ? text(translate(input.locale, 'condition.changeable')) ?? ''
@@ -112,7 +143,9 @@ export function buildWidgetSnapshot(input: {
     aqi,
     pressureHpa: finite(current.pressure_msl),
     visibilityKm: visibilityMetres == null ? null : visibilityMetres / 1000,
+    dewPointC: finite(current.dew_point_2m),
     weatherCode,
+    isDay: dayFlag === 0 || dayFlag === 1 ? dayFlag === 1 : null,
     sunrise: text(daily.sunrise?.[0] ?? null),
     sunset: text(daily.sunset?.[0] ?? null),
     hourly: hours,

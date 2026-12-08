@@ -20,6 +20,8 @@ public final class WidgetWeather {
 
     public String unit = WidgetPreferences.UNIT_CELSIUS;
     public String placeName;
+    public String country;
+    public String countryCode;
     public long fetchedAt;
     public String condition;
     public String aqiLabel;
@@ -34,7 +36,9 @@ public final class WidgetWeather {
     public Double aqi;
     public Double pressureHpa;
     public Double visibilityKm;
+    public Double dewPointC;
     public Integer weatherCode;
+    public Boolean isDay;
     public String sunrise;
     public String sunset;
     public final List<Hourly> hourly = new ArrayList<>();
@@ -43,12 +47,16 @@ public final class WidgetWeather {
         public String time;
         public Double temperatureC;
         public Double precipitationProbability;
+        public Integer weatherCode;
+        public boolean now;
     }
 
     public JSONObject toJson() throws JSONException {
         JSONObject root = new JSONObject();
         root.put("unit", unit == null ? WidgetPreferences.UNIT_CELSIUS : unit);
         root.put("placeName", placeName == null ? JSONObject.NULL : placeName);
+        root.put("country", country == null ? JSONObject.NULL : country);
+        root.put("countryCode", countryCode == null ? JSONObject.NULL : countryCode);
         root.put("fetchedAt", fetchedAt);
         root.put("condition", condition == null ? JSONObject.NULL : condition);
         root.put("aqiLabel", aqiLabel == null ? JSONObject.NULL : aqiLabel);
@@ -63,7 +71,9 @@ public final class WidgetWeather {
         putNullable(root, "aqi", aqi);
         putNullable(root, "pressureHpa", pressureHpa);
         putNullable(root, "visibilityKm", visibilityKm);
+        putNullable(root, "dewPointC", dewPointC);
         root.put("weatherCode", weatherCode == null ? JSONObject.NULL : weatherCode);
+        root.put("isDay", isDay == null ? JSONObject.NULL : isDay);
         root.put("sunrise", sunrise == null ? JSONObject.NULL : sunrise);
         root.put("sunset", sunset == null ? JSONObject.NULL : sunset);
         JSONArray hours = new JSONArray();
@@ -72,6 +82,8 @@ public final class WidgetWeather {
             item.put("time", hour.time == null ? JSONObject.NULL : hour.time);
             putNullable(item, "temperatureC", hour.temperatureC);
             putNullable(item, "precipitationProbability", hour.precipitationProbability);
+            item.put("weatherCode", hour.weatherCode == null ? JSONObject.NULL : hour.weatherCode);
+            item.put("now", hour.now);
             hours.put(item);
         }
         root.put("hourly", hours);
@@ -96,6 +108,8 @@ public final class WidgetWeather {
         WidgetWeather weather = new WidgetWeather();
         weather.unit = WidgetPreferences.normalizeUnit(nullableString(root, "unit"));
         weather.placeName = limit(nullableString(root, "placeName"));
+        weather.country = limit(nullableString(root, "country"));
+        weather.countryCode = limit(nullableString(root, "countryCode"));
         weather.fetchedAt = Math.max(0L, root.optLong("fetchedAt", 0L));
         weather.condition = limit(nullableString(root, "condition"));
         weather.aqiLabel = limit(nullableString(root, "aqiLabel"));
@@ -110,8 +124,9 @@ public final class WidgetWeather {
         weather.aqi = nullableDouble(root, "aqi");
         weather.pressureHpa = nullableDouble(root, "pressureHpa");
         weather.visibilityKm = nullableDouble(root, "visibilityKm");
-        weather.weatherCode = root.has("weatherCode") && !root.isNull("weatherCode")
-                ? root.optInt("weatherCode") : null;
+        weather.dewPointC = nullableDouble(root, "dewPointC");
+        weather.weatherCode = nullableInt(root, "weatherCode");
+        weather.isDay = nullableDay(root);
         weather.sunrise = limit(nullableString(root, "sunrise"));
         weather.sunset = limit(nullableString(root, "sunset"));
         JSONArray hours = root.optJSONArray("hourly");
@@ -126,6 +141,8 @@ public final class WidgetWeather {
                 hour.time = limit(nullableString(item, "time"));
                 hour.temperatureC = nullableDouble(item, "temperatureC");
                 hour.precipitationProbability = nullableDouble(item, "precipitationProbability");
+                hour.weatherCode = nullableInt(item, "weatherCode");
+                hour.now = item.optBoolean("now", false);
                 weather.hourly.add(hour);
             }
         }
@@ -173,6 +190,23 @@ public final class WidgetWeather {
 
     private static void putNullable(JSONObject object, String key, Double value) throws JSONException {
         object.put(key, value == null ? JSONObject.NULL : value);
+    }
+
+    private static Integer nullableInt(JSONObject object, String key) {
+        if (!object.has(key) || object.isNull(key)) return null;
+        double value = object.optDouble(key, Double.NaN);
+        return Double.isFinite(value) ? (int) Math.round(value) : null;
+    }
+
+    private static Boolean nullableDay(JSONObject object) {
+        if (!object.has("isDay") || object.isNull("isDay")) return null;
+        Object raw = object.opt("isDay");
+        if (raw instanceof Boolean) return (Boolean) raw;
+        if (raw instanceof Number) {
+            int value = ((Number) raw).intValue();
+            if (value == 0 || value == 1) return value == 1;
+        }
+        return null;
     }
 
     private static Double nullableDouble(JSONObject object, String key) {
