@@ -1,0 +1,34 @@
+name: Build the pinned Kokoro runtime
+description: >
+  Fetch the pinned Kokoro model and English voice, then compile
+  libkokoro_jni.so for arm64-v8a with the same Rust and NDK as a local release
+  build. The model and voice are downloaded; the native library is gitignored
+  and can only exist if it is built, so every job that assembles or bundles an
+  APK/AAB needs this action.
+
+runs:
+  using: composite
+  steps:
+    - name: Fetch Kokoro model assets
+      shell: bash
+      run: android/kokoro-poc/scripts/fetch-kokoro-assets.sh
+
+    - name: Install Rust 1.98.1 for aarch64-linux-android
+      shell: bash
+      run: |
+        set -euo pipefail
+        rustup toolchain install 1.98.1 --profile minimal --target aarch64-linux-android
+        rustup override set 1.98.1
+        rustc -V
+
+    - name: Install Android NDK 29.0.14206865
+      shell: bash
+      run: |
+        set -euo pipefail
+        sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+        yes | "$sdk/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.14206865" >/dev/null
+        echo "ANDROID_NDK_HOME=$sdk/ndk/29.0.14206865" >> "$GITHUB_ENV"
+
+    - name: Build Kokoro JNI from source
+      shell: bash
+      run: android/kokoro-poc/scripts/build-kokoro-android.sh

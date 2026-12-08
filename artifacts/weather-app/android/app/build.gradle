@@ -6,7 +6,8 @@ apply plugin: 'com.android.application'
 // Single source of truth for BOTH the APK and the AAB, read from
 // android/version.properties. This replaces hardcoded values that drifted from
 // the approved release identity (artifacts declared 2.2.0/code 4 while the
-// approved identity is 2.5.0/code 4). The build fails closed if the file is
+// approved identity is 2.5.0/code 5; OD-1 raised the code from 4 as the next
+// unused value). The build fails closed if the file is
 // missing or malformed, so an artifact cannot ship without an explicit,
 // reviewable identity. Do not reintroduce literal version values below.
 // ---------------------------------------------------------------------------

@@ -436,10 +436,16 @@ def verifyKokoroArchiveAssets = tasks.register('verifyKokoroArchiveAssets') {
         }
 
         if (archives.isEmpty()) {
-            logger.lifecycle("Kokoro archive check: no APK/AAB outputs found under " +
-                    "${project.name}${appProject != null ? '/app' : ''} build directories; " +
-                    "nothing to verify yet (the check runs as a finalizer of packaging).")
-            return
+            // Fail closed. This task is only attached as a finalizer of a
+            // packaging task, so "no archive" means packaging claimed success
+            // without producing one — the release gate cannot prove the
+            // payload shipped, and a silent pass here is exactly the
+            // false-green this task exists to prevent.
+            throw new GradleException(
+                    "Kokoro archive check found no APK/AAB under " +
+                    "${project.name}${appProject != null ? '/app' : ''} build directories " +
+                    "after a packaging build. Refusing to report success without an " +
+                    "artifact to inspect. See daymark-voice/KOKORO-ASSETS-PROVENANCE.md.")
         }
 
         def problems = []
@@ -464,9 +470,14 @@ def verifyKokoroArchiveAssets = tasks.register('verifyKokoroArchiveAssets') {
 // native library is not a usable app, it is a launch crash, and failing the
 // build with a staging hint is strictly better than discovering it on a device.
 def isGuardedTask = { String name ->
-    name == 'preReleaseBuild' ||
-            name == 'preDebugBuild' ||
-            name == 'assembleRelease' ||
+    // Deliberately NOT the pre*Build hooks. AGP wires testDebugUnitTest behind
+    // preDebugBuild, so gating that hook would make every JVM unit test demand
+    // the ~93 MB staged payload — including the OD-3 policy test that must run
+    // without it, and the model-independent CI job whose whole premise is that
+    // no model assets exist. Packaging is where the requirement belongs: no
+    // APK/AAB can be produced without the payload, and unit tests are not
+    // artifacts.
+    name == 'assembleRelease' ||
             name == 'assembleDebug' ||
             name == 'bundleRelease' ||
             // bundleDebug is a real AGP task (a debug AAB) and a debug build

@@ -15,9 +15,13 @@ repository-level copy is the short version and may lag; do not use it to decide
 what ships.
 
 The two questions this file deliberately keeps apart: the narration voices are
-**redistributed** in 2.5.0 (all three `.bin` files are packaged and hash-pinned),
-while **presented** narration in 2.5.0 is English only, with French and Spanish
-deferred to 2.5.1. Attribution follows redistribution, not presentation.
+**not** all redistributed in 2.5.0 — `fetch-kokoro-assets.sh` stages
+`model_quantized.onnx` and `bm_fable.bin` by default, so the French and Spanish
+`.bin` files are not packaged unless `KOKORO_VOICES` opts them in for the 2.5.1
+work — while **presented** narration in 2.5.0 is English only, with French and
+Spanish deferred to 2.5.1. `verify-narration-package.mjs` requires the model and
+the English voice and treats `ff_siwis`/`em_alex` as optional-but-pinned, so a
+package that carries them still cannot carry different bytes.
 
 | Component | Version | Licence | Redistributed in | Notes |
 |---|---|---|---|---|

@@ -10,14 +10,16 @@ means the Android app produced from this branch (release and debug).
 Two different questions are kept apart on purpose, because the answer differs
 for the 2.5.0 release:
 
-- **Redistributed?** Yes. `fetch-kokoro-assets.sh` downloads `bm_fable.bin`,
-  `ff_siwis.bin` and `em_alex.bin` unconditionally and
-  `verify-narration-package.mjs` requires all three with pinned SHA-256, so the
-  French and Spanish voice files are in the app package and their attribution
-  is required.
+- **Redistributed?** Only the English voice. `fetch-kokoro-assets.sh` stages
+  `model_quantized.onnx` and `bm_fable.bin` by default, and
+  `verify-narration-package.mjs` requires exactly those two with pinned
+  SHA-256. The French (`ff_siwis.bin`) and Spanish (`em_alex.bin`) voices are
+  **not** staged, packaged or redistributed in 2.5.0; the verifier treats them
+  as optional-but-pinned, so a build that does carry them must still match the
+  digests below. Staging them is an explicit `KOKORO_VOICES` opt-in reserved
+  for the 2.5.1 multilingual work.
 - **Presented in the UI?** 2.5.0 is English-only (decision OD-3); French and
-  Spanish narration is deferred to 2.5.1. The licence obligations above do not
-  depend on that flag, so this notice does not change with it.
+  Spanish narration is deferred to 2.5.1.
 
 This table is an inventory of licences, not a statement about which languages
 a given build speaks. Language availability is stated in the in-app privacy
@@ -55,8 +57,8 @@ assets is missing or has the wrong SHA-256.
 | [pguso/kokoro](https://github.com/pguso/kokoro) runtime | `kokoro-en` 0.1.5, commit `b42bd5cf915163607cb51984cabf273dcf09755e` | Apache-2.0 | v1.0.0 and V2 Android builds (release and debug POC) | **Modified by Daymark.** `build-kokoro-android.sh` applies `scripts/kokoro-synth-phonemes.patch` (SHA-256 `7ef54b89873d3a7047c8f7cfabf09a20d44a80f3e772ac67b6e44810cbbf4de7`), adding a prephonemized synthesis entry point and removing narration/phoneme debug logging, and `patches/kokoro-loqui-g2p.patch` (SHA-256 `143b8d9613d882652cc4136c70a6dc62ce3d133945337eb2aebf756d85a6c5fc`), replacing the English eSpeak/Misaki backend with loqui-g2p and removing the eSpeak C translation unit from the build. `android/kokoro-poc/README.md` has the full build and licence matrix. |
 | Kokoro model weights (`model_quantized.onnx`) | `kokoro-en` 0.1.5 | Apache-2.0 (upstream repository) | v1.0.0 and V2 Android builds (release and debug POC) | SHA-256 `fbae9257e1e05ffc727e951ef9b9c98418e6d79f1c9b6b13bd59f5c9028a1478`. |
 | `bm_fable.bin` narration voice | — | Apache-2.0 (per the model repository) | v1.0.0 and V2 Android builds (release and debug POC) | SHA-256 `f889083196807b4adb15e9204252165f503b8d33d3982e681c52443c49d798f1`. Per-voice training-data provenance is not documented upstream; unresolved, low risk. |
-| `ff_siwis.bin` French narration voice | — | **CC BY 4.0** via the SIWIS corpus | V2.5 production | SHA-256 `a35f5675ad08948e326ae75fd0ea16ba5d0042e4f76b5f3d1df77d0a48c54861`. Derived from the [SIWIS corpus](https://datashare.ed.ac.uk/handle/10283/2353); attribution is required. Attribution text is included below; staged by `fetch-kokoro-assets.sh` into the production asset path. |
-| `em_alex.bin` Spanish narration voice | — | **Apache-2.0** | V2.5 production | SHA-256 `27809e9eafdcbcfff90a3016c697568676531de2a2c39cee29c96c7bd6b83e95`. Exact `hexgrad/Kokoro-82M` voice style converted by `onnx-community/Kokoro-82M-v1.0-ONNX`; licensing/redistribution clearance is **owner-confirmed complete (2026-11-06)**. Apache-2.0 licence-copy, attribution and change-statement conditions remain. Included in the V2.5 production asset path; see [`docs/release/v2.1-em-alex-license-review.md`](docs/release/v2.1-em-alex-license-review.md). |
+| `ff_siwis.bin` French narration voice | — | **CC BY 4.0** via the SIWIS corpus | V2.5.1 (not packaged in 2.5.0) | SHA-256 `a35f5675ad08948e326ae75fd0ea16ba5d0042e4f76b5f3d1df77d0a48c54861`. Derived from the [SIWIS corpus](https://datashare.ed.ac.uk/handle/10283/2353); attribution is required. Attribution text is included below; staged by `fetch-kokoro-assets.sh` into the production asset path. |
+| `em_alex.bin` Spanish narration voice | — | **Apache-2.0** | V2.5.1 (not packaged in 2.5.0) | SHA-256 `27809e9eafdcbcfff90a3016c697568676531de2a2c39cee29c96c7bd6b83e95`. Exact `hexgrad/Kokoro-82M` voice style converted by `onnx-community/Kokoro-82M-v1.0-ONNX`; licensing/redistribution clearance is **owner-confirmed complete (2026-11-06)**. Apache-2.0 licence-copy, attribution and change-statement conditions remain. Not packaged in 2.5.0; see `daymark-voice/kokoro-assets-optional.sha256`. |
 | [loqui-g2p](https://crates.io/crates/loqui-g2p) (English G2P) | 0.4.0 | **MIT** (code); embedded misaki lexicons and G2P weights **Apache-2.0**; spaCy tokenizer rules MIT | V2 Android builds (compiled into `libkokoro_jni.so`; release and debug POC) | GPL-free English G2P for Kokoro: a Rust reimplementation of misaki's English pipeline with an embedded character-level neural OOV model. It replaces the previous eSpeak NG/espeak-rs-sys path; **no eSpeak source, crate, symbol or data is linked or packaged in `libkokoro_jni.so`**; the separate sherpa-onnx JNI is disclosed above. Embedded data: `misaki-{us,gb}_{gold,silver}.json` (misaki 0.9.4, Apache-2.0), `g2p-en-{us,gb}.safetensors` (PeterReid/graphemes_to_phonemes, Apache-2.0), `spacy-en-tokenizer.json` (spaCy 3.8.16, MIT) and `tagger-en.bin` (original to loqui). Full attribution and MIT text below. |
 | [Rust](https://www.rust-lang.org/) standard library and crates (`tokio`, `jni`, `log`, `android_logger`, `bincode`, `fancy-regex`, `regex`, `futures`, `pin-project`, `ndarray`, `serde`, `serde_json`, `unicode-normalization`, `libm`, `thiserror`, `loqui-g2p`, `quick-xml`, `ort`, `ort-sys`) | see `android/kokoro-poc/README.md` and `Cargo.lock` | MIT / Apache-2.0 | V2 Android builds (compiled into the native library; release and debug POC) | Compiled into the Kokoro native library, which both variants load. No GPL crate is linked: the previous `espeak-rs-sys`, `misaki-rs`, `cmudict-fast`, `language-tokenizer` and `waken_snowball` entries are gone. `jpreprocess` is **not** compiled in. |
 | [piper-plus-g2p](https://github.com/ayutaz/piper-plus) | 0.5.3, commit `751e5dfe3fac760ac1993083b93ad34d057ae80d` | **MIT** | V2 Android builds (compiled into the native library; release and debug POC) | French and Latin American Spanish G2P; no model. English G2P is loqui-g2p (above). The published crate does not contain a standalone `LICENSE` file; the exact upstream MIT text is reproduced below. |
@@ -161,17 +163,24 @@ change-statement conditions. Daymark does not modify the voice bytes.
 > [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
 > Daymark does not claim speaker endorsement or identity.
 
-The public model card does not identify the original speaker or per-voice source recording. The owner has since confirmed that the required licensing and redistribution clearance is complete (2026-11-06); the previous `em_alex` distribution-blocker status is closed. Daymark does not claim speaker endorsement or identity. See the current clearance record in [`docs/release/v2.1-em-alex-license-review.md`](docs/release/v2.1-em-alex-license-review.md).
+The public model card does not identify the original speaker or per-voice source recording. The owner has since confirmed that the required licensing and redistribution clearance is complete (2026-11-06); the previous `em_alex` distribution-blocker status is closed. Daymark does not claim speaker endorsement or identity. The voice is not packaged in 2.5.0; it is pinned as optional for V2.5.1.
 
 ## Release packaging and remaining third-party conditions
 
-French and Spanish narration is production-supported in V2.5:
+V2.5.0 narration is **English only** (owner decision OD-3):
 
-- `daymark-voice` compiles `BuildConfig.MULTILINGUAL_NARRATION = true` for debug
-  and release. The release engine materialises English, French and Spanish voices.
-- `fetch-kokoro-assets.sh` stages the shared model and all three verified voices
-  (`bm_fable`, `ff_siwis`, `em_alex`) in the production asset path.
-- The release packaging inspection must confirm all three voices and
+- `daymark-voice` compiles `BuildConfig.MULTILINGUAL_NARRATION = false` for
+  debug and release. Only the English `bm_fable` voice is materialised; a
+  French or Spanish request is refused before synthesis and the app shows the
+  localized "not available in this version" copy.
+- The required payload is `model_quantized.onnx` plus `bm_fable.bin` and the
+  two arm64 native libraries, pinned in `daymark-voice/kokoro-assets.sha256`
+  and enforced by the Gradle gates.
+- `ff_siwis` and `em_alex` are pinned as **optional** in
+  `daymark-voice/kokoro-assets-optional.sha256`. They are attributed here
+  because they ship in V2.5.1, and their absence must never fail a 2.5.0 build.
+- The release packaging inspection must confirm the English voice, the model,
+  the native libraries and
   `assets/licenses/{THIRD-PARTY-NOTICES.md,Apache-2.0.txt,GPL-3.0.txt,MULTILINGUAL-VOICE-NOTICE.txt}`.
 
 The `em_alex` licensing item is closed. The following packaging and third-party notice conditions remain relevant:

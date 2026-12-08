@@ -257,6 +257,11 @@ jobs:
         run: android/kokoro-poc/scripts/fetch-sherpa-onnx.sh
       - name: Fetch Parakeet model assets
         run: android/kokoro-poc/scripts/fetch-parakeet-assets.sh
+      # Packaging depends on the Kokoro payload: assembling an APK without
+      # libkokoro_jni.so would produce an app that crashes at cold start, so
+      # the Gradle gate fails closed and this job must build the runtime too.
+      - name: Build the pinned Kokoro runtime
+        uses: ./.github/actions/build-kokoro
       - name: Android model packaging
         working-directory: artifacts/weather-app/android
         run: ./gradlew --no-daemon :parakeet-assets:verifyParakeetAssets :app:assembleDebug :app:bundleDebug
@@ -337,27 +342,12 @@ jobs:
         run: android/kokoro-poc/scripts/fetch-parakeet-assets.sh
       # Build-time inputs that must be inside the package for the Kokoro guard
       # below to be able to prove they ship.
-      - name: Fetch Kokoro model assets
-        run: android/kokoro-poc/scripts/fetch-kokoro-assets.sh
-      # fetch-kokoro-assets.sh downloads the model and voices only.
-      # libkokoro_jni.so is gitignored and has to be compiled here, or the
-      # packaged-Kokoro gate below fails closed (correctly) and no shippable
-      # artifact can be produced. Same toolchain and pins as local release
-      # builds: Rust 1.98.1 for aarch64-linux-android, NDK 29.0.14206865.
-      - name: Install Rust 1.98.1 for aarch64-linux-android
-        run: |
-          set -euo pipefail
-          rustup toolchain install 1.98.1 --profile minimal --target aarch64-linux-android
-          rustup override set 1.98.1
-          rustc -V
-      - name: Install Android NDK 29.0.14206865
-        run: |
-          set -euo pipefail
-          sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
-          yes | "$sdk/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.14206865" >/dev/null
-          echo "ANDROID_NDK_HOME=$sdk/ndk/29.0.14206865" >> "$GITHUB_ENV"
-      - name: Build Kokoro JNI from source
-        run: android/kokoro-poc/scripts/build-kokoro-android.sh
+      # fetch-kokoro-assets.sh downloads the model and voices only;
+      # libkokoro_jni.so is gitignored and has to be compiled here. Without it
+      # the packaged-Kokoro gate below fails closed (correctly) and no
+      # shippable artifact can be produced.
+      - name: Build the pinned Kokoro runtime
+        uses: ./.github/actions/build-kokoro
       - name: Android debug APK and AAB
         working-directory: artifacts/weather-app/android
         run: ./gradlew --no-daemon :app:assembleDebug :app:bundleDebug

@@ -30,10 +30,13 @@ sherpa
     APK and AAB.
 
 kokoro
-    Assert every asset listed in ``daymark-voice/src/main/assets/kokoro/
-    SHA256SUMS`` is present inside the built APK and AAB with a matching
-    SHA-256. Fails closed when the asset manifest is missing, so "the assets
-    were never fetched" can never pass as "the assets are packaged".
+    Assert the payload pinned by ``daymark-voice/kokoro-assets.sha256`` is
+    inside the built APK and AAB: the two arm64 native libraries present in
+    their ABI directory, and the model and English voice (``bm_fable.bin``)
+    byte-exact. French/Spanish voices are optional in V2.5.0 (OD-3) and are
+    never required. Fails closed when a pinned file is unstaged or an artifact
+    lacks it, so neither "the assets were never fetched" nor "no artifact was
+    produced" can pass as "the assets are packaged".
 
 stage
     Copy the verified APK/AAB plus their manifests into ``--out-dir``, write
@@ -545,39 +548,74 @@ def verify_sherpa(android_dir: pathlib.Path, preflight_only: bool) -> dict:
 # --------------------------------------------------------------------------
 
 
-def kokoro_requirements(android_dir: pathlib.Path) -> list:
-    assets_dir = android_dir / "daymark-voice" / "src" / "main" / "assets" / "kokoro"
-    manifest = assets_dir / "SHA256SUMS"
-    if not manifest.is_file():
-        fail(
-            f"no Kokoro asset manifest at {manifest}: the model and voice binaries "
-            "were never staged, so the built package cannot contain them. Run "
-            "android/kokoro-poc/scripts/fetch-kokoro-assets.sh before building "
-            "(and make sure the module packages src/main/assets/kokoro)."
-        )
-    requirements = []
-    for line in manifest.read_text().splitlines():
+def _read_pin_file(path: pathlib.Path) -> list:
+    """Parse a sha256sum(1) pin file into [{path, name, sha256}] entries."""
+    entries = []
+    for line in path.read_text().splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
         parts = stripped.split()
         if len(parts) != 2 or not re.fullmatch(r"[0-9a-f]{64}", parts[0]):
-            fail(f"{manifest}: malformed sha256sum line: {line!r}")
-        requirements.append({"name": parts[1].lstrip("*"), "sha256": parts[0]})
-    if not requirements:
-        fail(f"{manifest} lists no Kokoro assets; refusing to verify an empty package")
-    return requirements
+            fail(f"{path}: malformed sha256sum line: {line!r}")
+        entries.append({"path": parts[1].lstrip("*"), "sha256": parts[0]})
+    if not entries:
+        fail(f"{path} lists no assets; refusing to verify an empty package")
+    return entries
+
+
+def kokoro_requirements(android_dir: pathlib.Path) -> dict:
+    """Resolve the REQUIRED Kokoro payload from the module's own pin file.
+
+    The gated set is ``daymark-voice/kokoro-assets.sha256``: the two arm64
+    native libraries plus the model and the English voice. French and Spanish
+    voices live in ``kokoro-assets-optional.sha256`` and are deliberately not
+    required, because V2.5.0 is English-only (OD-3). The staged
+    ``assets/kokoro/SHA256SUMS`` is a staging record, not the requirement: it
+    lists every file that happens to be on disk, so using it would make an
+    OD-3-correct build fail.
+    """
+    module = android_dir / "daymark-voice"
+    pin_file = module / "kokoro-assets.sha256"
+    if not pin_file.is_file():
+        fail(f"no Kokoro pin file at {pin_file}; the release gate is undefined")
+    assets, natives = [], []
+    for entry in _read_pin_file(pin_file):
+        rel = entry["path"]
+        if rel.startswith("src/main/assets/kokoro/"):
+            name = rel.rsplit("/", 1)[1]
+            if not (module / rel).is_file():
+                fail(
+                    f"{rel} is pinned but not staged: run "
+                    "android/kokoro-poc/scripts/fetch-kokoro-assets.sh (and, for the "
+                    "native libraries, android/kokoro-poc/scripts/build-kokoro-android.sh) "
+                    "before building"
+                )
+            assets.append({"name": name, "sha256": entry["sha256"]})
+        elif rel.startswith("src/main/jniLibs/"):
+            name = rel.rsplit("/", 1)[1]
+            if not (module / rel).is_file():
+                fail(
+                    f"{rel} is pinned but not staged: build the Kokoro JNI with "
+                    "android/kokoro-poc/scripts/build-kokoro-android.sh before building"
+                )
+            natives.append({"name": name, "abi_dir": rel.split("src/main/jniLibs/")[1].rsplit("/", 1)[0]})
+        else:
+            fail(f"{pin_file}: unexpected pinned path {rel!r}")
+    if not assets or not natives:
+        fail(f"{pin_file} must pin at least one asset and one native library")
+    return {"assets": assets, "natives": natives}
 
 
 def verify_kokoro(android_dir: pathlib.Path) -> dict:
     requirements = kokoro_requirements(android_dir)
-    expected = {item["name"]: item["sha256"] for item in requirements}
+    expected = {item["name"]: item["sha256"] for item in requirements["assets"]}
 
     apks = find_apks(android_dir)
     aabs = find_aabs(android_dir)
     for apk in apks:
         with zipfile.ZipFile(apk["path"]) as archive:
-            entries = {n: n for n in archive.namelist()}
+            entries = set(archive.namelist())
             for name, digest in expected.items():
                 entry = f"assets/kokoro/{name}"
                 if entry not in entries:
@@ -589,7 +627,15 @@ def verify_kokoro(android_dir: pathlib.Path) -> dict:
                 actual = sha256_bytes(archive.read(entry))
                 if actual != digest:
                     fail(f"{apk['path'].name}!{entry} sha256 {actual} != expected {digest}")
-        log(f"{apk['path'].name}: {len(expected)} Kokoro assets verified")
+            for native in requirements["natives"]:
+                entry = f"lib/{native['abi_dir']}/{native['name']}"
+                if entry not in entries:
+                    fail(
+                        f"{apk['path'].name} is missing {entry}; the build would "
+                        "install and then crash in KokoroLocalTtsEngine's static initialiser"
+                    )
+        log(f"{apk['path'].name}: {len(expected)} Kokoro assets + "
+            f"{len(requirements['natives'])} native libraries verified")
 
     for aab in aabs:
         with zipfile.ZipFile(aab) as archive:
@@ -604,36 +650,25 @@ def verify_kokoro(android_dir: pathlib.Path) -> dict:
                 actual = sha256_bytes(archive.read(entry))
                 if actual != digest:
                     fail(f"{aab.name}!{entry} sha256 {actual} != expected {digest}")
-        log(f"{aab.name}: {len(expected)} Kokoro assets verified")
+            for native in requirements["natives"]:
+                entry = f"base/lib/{native['abi_dir']}/{native['name']}"
+                if entry not in entries:
+                    fail(
+                        f"{aab.name} is missing {entry}; the bundle would install "
+                        "and then crash in KokoroLocalTtsEngine's static initialiser"
+                    )
+        log(f"{aab.name}: {len(expected)} Kokoro assets + "
+            f"{len(requirements['natives'])} native libraries verified")
 
-    native_expected = (
-        android_dir / "daymark-voice" / "src" / "main" / "jniLibs" / "arm64-v8a"
-        / "libkokoro_jni.so"
-    )
-    native = {"expected": native_expected.is_file(), "packaged": None}
-    if native_expected.is_file():
-        for apk in apks:
-            with zipfile.ZipFile(apk["path"]) as archive:
-                if "lib/arm64-v8a/libkokoro_jni.so" not in archive.namelist():
-                    fail(f"{apk['path'].name} is missing lib/arm64-v8a/libkokoro_jni.so")
-        for aab in aabs:
-            with zipfile.ZipFile(aab) as archive:
-                if "base/lib/arm64-v8a/libkokoro_jni.so" not in archive.namelist():
-                    fail(f"{aab.name} is missing base/lib/arm64-v8a/libkokoro_jni.so")
-        native["packaged"] = True
-        log("libkokoro_jni.so verified in APK and AAB")
-    else:
-        # The JNI library is produced by a separate NDK build
-        # (android/kokoro-poc/scripts/build-kokoro-android.sh) that this job does
-        # not run. Absence is reported loudly but is not a packaging failure.
-        log(
-            "::warning::libkokoro_jni.so is not staged in "
-            "daymark-voice/src/main/jniLibs/arm64-v8a, so this build cannot ship "
-            "on-device Kokoro inference; run "
-            "android/kokoro-poc/scripts/build-kokoro-android.sh to include it"
-        )
+    if not apks and not aabs:
+        fail("no APK or AAB found: Kokoro packaging cannot be verified")
 
-    return {"assets": requirements, "jni": native}
+    return {
+        "assets": requirements["assets"],
+        "natives": requirements["natives"],
+        "apks": [apk["path"].name for apk in apks],
+        "aabs": [aab.name for aab in aabs],
+    }
 
 
 # --------------------------------------------------------------------------

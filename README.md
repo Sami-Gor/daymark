@@ -91,7 +91,7 @@ All weather logic lives in [`artifacts/weather-app/src/lib/weather.ts`](artifact
 
 ## Privacy approach
 
-The behaviour below is the current tree, prepared as Daymark 2.5.0 (versionCode 4 / versionName 2.5.0): shipped 2.1.0 (on-device voice, coarse location, latitude-aware grid) together with the temperature-unit preference and the Android home-screen widget. The hardening notes are in [docs/release/version-2-privacy-hardening.md](docs/release/version-2-privacy-hardening.md). The V2.5 speech and backup disclosures are reconciled in [docs/release/data-safety-v1-v2.md](docs/release/data-safety-v1-v2.md).
+The behaviour below is the current tree, prepared as Daymark 2.5.0 (versionCode 5 / versionName 2.5.0; OD-1 raised the code from 4 as the next unused value, with Play-track history unverified on this host): shipped 2.1.0 (on-device voice, coarse location, latitude-aware grid) together with the temperature-unit preference and the Android home-screen widget. The hardening notes are in [docs/release/version-2-privacy-hardening.md](docs/release/version-2-privacy-hardening.md). The V2.5 speech and backup disclosures are reconciled in [docs/release/data-safety-v1-v2.md](docs/release/data-safety-v1-v2.md).
 
 - **Geolocation is never requested on load.** The app opens on a default location (London) and only touches the Geolocation API when you press *Use my location*
 - **Device coordinates are rounded to a latitude-aware grid on the device before leaving it**, with a 0.025° minimum latitude step; longitude widens only where needed to keep the represented area at least 3 km². Coordinates are sent only to Open-Meteo endpoints. The installed Android app also requests approximate location only (`ACCESS_COARSE_LOCATION`; `ACCESS_FINE_LOCATION` is not declared); the web/PWA and Android paths use the same policy.
@@ -143,7 +143,7 @@ preserved at `android/` as the rollback point.
 # One-time native prerequisites. Their outputs are gitignored, so a fresh clone
 # does not contain them: see android/kokoro-poc/README.md for the toolchain.
 #   Rust 1.98.1 with the aarch64-linux-android target, Android NDK 29.0.14206865
-android/kokoro-poc/scripts/fetch-kokoro-assets.sh    # Kokoro model + 3 voices
+android/kokoro-poc/scripts/fetch-kokoro-assets.sh    # Kokoro model + English voice (KOKORO_VOICES opts in more)
 ANDROID_NDK_HOME=$ANDROID_NDK_HOME \
   android/kokoro-poc/scripts/build-kokoro-android.sh  # libkokoro_jni.so (arm64-v8a)
 
@@ -156,8 +156,11 @@ JAVA_HOME=$(/usr/libexec/java_home -v 21) ./gradlew :app:assembleRelease :app:bu
 ```
 
 A signed release build additionally needs `artifacts/weather-app/android/keystore.properties`,
-which is gitignored and must never be committed. Without the two Kokoro steps the
-app still builds, but narration is unavailable at runtime.
+which is gitignored and must never be committed. The two Kokoro steps are not
+optional: `:daymark-voice:verifyKokoroReleaseAssets` runs before any packaging
+task and fails the build when the model, the English voice or either native
+library is missing, absent them the app would crash at cold start
+(`System.loadLibrary("kokoro_jni")`) rather than merely lose narration.
 
 The Parakeet model is fetched at build time from a **Daymark-controlled,
 immutable release asset**, not from the upstream release: upstream replaced the
@@ -169,7 +172,7 @@ an approved mirror; an optional Hugging Face fallback is disabled by default
 and only runs with `PARAKEET_HF_FALLBACK=1` at a pinned revision. See
 [section 5.1 of the reproducible-build guide](docs/release/reproducible-build-guide.md#51-parakeet-model-retrieval-policy).
 
-Release: package `io.github.sami_gor.daymark` (prepared v2.2.0: versionCode 4 / versionName 2.2.0; shipped v2.1.0 was versionCode 3 / versionName 2.1.0; the earlier Play upload was versionCode 1 / 1.0.0). What's new since 2.1.0 is in [docs/release/changelog.md](docs/release/changelog.md). See [docs/architecture/capacitor-migration.md](docs/architecture/capacitor-migration.md) for the architecture, plugin API and lifecycle details, and [docs/release/play-console-checklist.md](docs/release/play-console-checklist.md) for the Play release chain.
+Release: package `io.github.sami_gor.daymark` (prepared v2.5.0: versionCode 5 / versionName 2.5.0; shipped v2.1.0 was versionCode 3 / versionName 2.1.0; the earlier Play upload was versionCode 1 / 1.0.0). What's new since 2.1.0 is in [docs/release/changelog.md](docs/release/changelog.md). See [docs/architecture/capacitor-migration.md](docs/architecture/capacitor-migration.md) for the architecture, plugin API and lifecycle details, and [docs/release/play-console-checklist.md](docs/release/play-console-checklist.md) for the Play release chain.
 
 ## Testing
 

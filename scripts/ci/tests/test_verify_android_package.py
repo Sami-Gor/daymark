@@ -134,6 +134,10 @@ class AndroidProject:
         if kokoro:
             entries["assets/kokoro/model_quantized.onnx"] = b"model-bytes"
             entries["assets/kokoro/bm_fable.bin"] = b"fable-bytes"
+            # OD-3 payload: the two arm64 native libraries are part of the
+            # required set, so the fixture packages them too.
+            entries["lib/arm64-v8a/libkokoro_jni.so"] = b"\x7fELF kokoro"
+            entries["lib/arm64-v8a/libc++_shared.so"] = b"\x7fELF c++"
         make_zip(apk_path, entries)
         (apk_path.parent / "output-metadata.json").write_text(
             json.dumps(
@@ -160,6 +164,8 @@ class AndroidProject:
         if kokoro:
             aab_entries["base/assets/kokoro/model_quantized.onnx"] = b"model-bytes"
             aab_entries["base/assets/kokoro/bm_fable.bin"] = b"fable-bytes"
+            aab_entries["base/lib/arm64-v8a/libkokoro_jni.so"] = b"\x7fELF kokoro"
+            aab_entries["base/lib/arm64-v8a/libc++_shared.so"] = b"\x7fELF c++"
         make_zip(root / "app" / "build" / "outputs" / "bundle" / "debug" / "app-debug.aab", aab_entries)
 
         (root / "gradle").mkdir(exist_ok=True)
@@ -167,6 +173,31 @@ class AndroidProject:
             f"def packagedAarName = '{SHERPA_AAR}'\next.ext.sherpaAarPackagedName = packagedAarName\n"
         )
         (root / "daymark-voice").mkdir(exist_ok=True)
+        # The gated requirement is the module's own pin file (OD-3: model +
+        # English voice + the two native libraries), not the staged
+        # SHA256SUMS, which also lists the optional French/Spanish voices.
+        staged_assets = root / "daymark-voice" / "src" / "main" / "assets" / "kokoro"
+        staged_natives = root / "daymark-voice" / "src" / "main" / "jniLibs" / "arm64-v8a"
+        if kokoro:
+            staged_assets.mkdir(parents=True, exist_ok=True)
+            staged_natives.mkdir(parents=True, exist_ok=True)
+            (staged_assets / "model_quantized.onnx").write_bytes(b"model-bytes")
+            (staged_assets / "bm_fable.bin").write_bytes(b"fable-bytes")
+            (staged_natives / "libkokoro_jni.so").write_bytes(b"\x7fELF kokoro")
+            (staged_natives / "libc++_shared.so").write_bytes(b"\x7fELF c++")
+        kokoro_digest = hashlib.sha256(b"\x7fELF kokoro").hexdigest()
+        cxx_digest = hashlib.sha256(b"\x7fELF c++").hexdigest()
+        # The pin file always exists: "never staged" is a different failure
+        # from "the release gate is undefined", and the test covers the former.
+        lines = [
+            hashlib.sha256(b"model-bytes").hexdigest() + "  src/main/assets/kokoro/model_quantized.onnx",
+            hashlib.sha256(b"fable-bytes").hexdigest() + "  src/main/assets/kokoro/bm_fable.bin",
+            kokoro_digest + "  src/main/jniLibs/arm64-v8a/libkokoro_jni.so",
+            cxx_digest + "  src/main/jniLibs/arm64-v8a/libc++_shared.so",
+        ]
+        (root / "daymark-voice" / "kokoro-assets.sha256").write_text(
+            "# test fixture\n" + "\n".join(lines) + "\n"
+        )
         (root / "daymark-voice" / "build.gradle").write_text(
             'dependencies {\n    implementation files("libs/${sherpaAarPackagedName}")\n}\n'
         )

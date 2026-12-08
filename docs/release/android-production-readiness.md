@@ -21,7 +21,7 @@ coordinate precision and the Android speech path. Those changes are called out
 inline and are specified in full in
 `docs/release/version-2-privacy-hardening.md`. v1.0.0 statements remain accurate
 for that older installed build. Where the two differ, both are stated. This
-tree is prepared as 2.5.0 (versionCode 4 / versionName 2.5.0) and includes the
+tree is prepared as 2.5.0 (versionCode 5 / versionName 2.5.0) and includes the
 temperature-unit preference and the home-screen widget, which were not in the
 versionCode 3 Play artifact. What's new is in
 [changelog.md](changelog.md).

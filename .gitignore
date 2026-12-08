@@ -121,3 +121,8 @@ android/.cargo/
 android/app/src/main/assets/kokoro/
 android/app/src/main/jniLibs/
 android/kokoro-poc/rust/target/
+
+# macOS AppleDouble sidecars. The working trees live on an exFAT volume where
+# every file gains a ._<name> companion; committing one pollutes the tree and
+# makes the service-worker/vitest guards fail on files that are not source.
+._*
