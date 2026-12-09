@@ -76,8 +76,9 @@ function deferred<T>() {
 }
 
 function setup(overrides: Partial<{ speak: () => boolean; stopSpeech: () => void }> = {}) {
-  const speak = vi.fn(overrides.speak ?? (() => true));
+  const speak = vi.fn((_text: string, _lang?: string) => (overrides.speak ? overrides.speak() : true));
   const stopSpeech = vi.fn(overrides.stopSpeech ?? (() => {}));
+  const onSpokenPlace = vi.fn();
   const wrapper = ({ children }: { children: ReactNode }) => <LocaleProvider>{children}</LocaleProvider>;
   const view = render(
     <AskDaymark
@@ -87,10 +88,11 @@ function setup(overrides: Partial<{ speak: () => boolean; stopSpeech: () => void
       narrationActive={false}
       speak={speak}
       stopSpeech={stopSpeech}
+      onSpokenPlace={onSpokenPlace}
     />,
     { wrapper },
   );
-  return { speak, stopSpeech, ...view };
+  return { speak, stopSpeech, onSpokenPlace, ...view };
 }
 
 async function flush() {
@@ -235,6 +237,48 @@ describe('AskDaymark place resolution', () => {
     await flush();
     expect(resolveSpokenWeather).toHaveBeenCalledWith('weather in paris', expect.anything());
     expect(speak).toHaveBeenCalledTimes(1);
+  });
+
+  it('hands a resolved city and its payload to the app exactly once', async () => {
+    const parisWeather = { current: { time: '2026-12-09T11:00', temperature_2m: 5, weather_code: 61 }, daily: { time: ['2026-12-09'], weather_code: [61], temperature_2m_max: [11], temperature_2m_min: [4] } };
+    const parisPlace = { name: 'Paris', latitude: 48.85, longitude: 2.35 };
+    resolveSpokenWeather.mockResolvedValue({
+      kind: 'resolved',
+      weather: parisWeather,
+      locationName: 'Paris',
+      place: parisPlace,
+    });
+    const { onSpokenPlace, speak } = setup();
+
+    act(() => { screen.getByTestId('button-ask-daymark').click(); });
+    act(() => { controller.options?.onTranscript?.('weather in paris', 'en-GB'); });
+    act(() => { controller.setListening?.(false); });
+    await flush();
+
+    expect(onSpokenPlace).toHaveBeenCalledTimes(1);
+    expect(onSpokenPlace).toHaveBeenCalledWith(parisPlace, parisWeather);
+    // The answer is built from the same payload, so text and card cannot diverge.
+    expect(screen.getByTestId('ask-answer').textContent).toMatch(/Paris/i);
+    expect(speak).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not change the selected place for a question without a place', async () => {
+    const { onSpokenPlace } = setup();
+    act(() => { screen.getByTestId('button-ask-daymark').click(); });
+    act(() => { controller.options?.onTranscript?.("what's the weather", 'en-GB'); });
+    act(() => { controller.setListening?.(false); });
+    await flush();
+    expect(onSpokenPlace).not.toHaveBeenCalled();
+  });
+
+  it('does not change the selected place when the named city is not found', async () => {
+    resolveSpokenWeather.mockResolvedValue({ kind: 'not-found', requestedName: 'nowhereville' });
+    const { onSpokenPlace } = setup();
+    act(() => { screen.getByTestId('button-ask-daymark').click(); });
+    act(() => { controller.options?.onTranscript?.('weather in Nowhereville', 'en-GB'); });
+    act(() => { controller.setListening?.(false); });
+    await flush();
+    expect(onSpokenPlace).not.toHaveBeenCalled();
   });
 
   it('narrates the not-found reply for a named place that does not resolve', async () => {

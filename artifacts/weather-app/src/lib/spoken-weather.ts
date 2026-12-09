@@ -1,9 +1,9 @@
 import { resolveSpokenPlace } from './weather-intents';
-import { fetchWeather, type WeatherPayload } from './weather';
+import { fetchWeather, type Place, type WeatherPayload } from './weather';
 import type { Locale } from './i18n';
 
 export type SpokenWeatherResolution =
-  | { kind: 'resolved'; weather: WeatherPayload; locationName: string }
+  | { kind: 'resolved'; weather: WeatherPayload; locationName: string; place: Place }
   | { kind: 'not-found'; requestedName: string }
   | { kind: 'unavailable'; requestedName: string };
 
@@ -37,6 +37,7 @@ export async function resolveSpokenWeather(
       kind: 'resolved',
       weather: await fetchWeather(resolution.place),
       locationName: resolution.place.name,
+      place: resolution.place,
     };
   } catch {
     return { kind: 'unavailable', requestedName: resolution.place.name };

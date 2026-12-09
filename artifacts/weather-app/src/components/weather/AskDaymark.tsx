@@ -37,13 +37,15 @@ type PendingSpoken = { text: string; lang: string };
  *
  * Only the latest exchange is kept in state — no history, no storage, no logs.
  */
-export function AskDaymark({ weather, place, unit, narrationActive, speak, stopSpeech }: {
+export function AskDaymark({ weather, place, unit, narrationActive, speak, stopSpeech, onSpokenPlace }: {
   weather: WeatherPayload;
   place: Place;
   unit: Unit;
   narrationActive: boolean;
   speak: (text: string, lang?: string) => boolean;
   stopSpeech: () => void;
+  /** Hand a resolved spoken city (with its forecast already loaded) to the app. */
+  onSpokenPlace: (place: Place, weather: WeatherPayload) => void;
 }) {
   const { locale, t } = useLocale();
   const recognition = useSpeechRecognition();
@@ -130,6 +132,9 @@ export function AskDaymark({ weather, place, unit, narrationActive, speak, stopS
       }
       responseWeather = spokenWeather.weather;
       locationName = spokenWeather.locationName;
+      // The answer and the card must never disagree: the city that produced the
+      // answer becomes the selected city, reusing the payload just loaded.
+      onSpokenPlace(spokenWeather.place, spokenWeather.weather);
     }
 
     const context = {
