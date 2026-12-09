@@ -10,9 +10,14 @@ import type { Place } from '@/lib/weather';
  * different place from the one the user had asked for.
  *
  * Only the place identity is kept: one small JSON object under
- * `daymark.place`. Weather payloads, transcripts, search queries and any
- * coordinates read from the device location are never stored here, mirroring
- * the unit and language preferences in lib/unit-preference.ts and lib/i18n.ts.
+ * `daymark.place`, written solely when the user picks a city by search or by
+ * voice. It is never written for the default city, for a place restored from
+ * storage, or for a fix that came from the device location. Coordinates are
+ * rounded to three decimals (about 110 m) before they are written, so a value
+ * read back from the geocoder can never round-trip the raw device fix.
+ * Weather payloads, transcripts and search queries are never stored here,
+ * mirroring the unit and language preferences in lib/unit-preference.ts and
+ * lib/i18n.ts.
  */
 export const PLACE_STORAGE_KEY = 'daymark.place';
 
@@ -58,13 +63,19 @@ export function resolveStoredPlace(raw: string | null | undefined): Place | null
   return place;
 }
 
+/** Three decimals is ~110 m at the equator: enough to re-request a city forecast. */
+export function roundCoordinate(value: number): number {
+  const rounded = Math.round(value * 1000) / 1000;
+  return Object.is(rounded, -0) ? 0 : rounded;
+}
+
 export function serializePlace(place: Place): string {
   return JSON.stringify({
     name: place.name,
     country: place.country,
     admin1: place.admin1,
-    latitude: place.latitude,
-    longitude: place.longitude,
+    latitude: roundCoordinate(place.latitude),
+    longitude: roundCoordinate(place.longitude),
     countryCode: place.countryCode,
     timezone: place.timezone,
   });

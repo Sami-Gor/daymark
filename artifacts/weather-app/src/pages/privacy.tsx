@@ -28,7 +28,7 @@ export default function Privacy() {
       brandNote="Privacy Policy"
       backLabel="← Back to weather"
       switcherLabel="Policy language"
-      effectiveText="Effective date: October 27, 2026 · Last updated: December 8, 2026"
+      effectiveText="Effective date: October 27, 2026 · Last updated: December 9, 2026"
       tagline="Daymark — weather, simply"
     >
       <p>
@@ -192,7 +192,11 @@ export default function Privacy() {
       <p>
         Daymark stores the language code in local storage under <code>daymark.locale</code>. It also
         remembers your temperature-unit choice (<code>C</code> or <code>F</code>) under
-        <code>daymark.unit</code>. On Android it also remembers whether the home-screen widget
+        <code>daymark.unit</code>. When you choose a city yourself — by picking a search result or by
+        naming it in a spoken question — it keeps that city under <code>daymark.place</code> so the
+        next launch opens on it instead of the default city: the city name plus coordinates rounded to
+        three decimal places (about 110 m). That record is written only for a city you chose, never
+        for the default city and never from a device location fix, and it is not sent anywhere. On Android it also remembers whether the home-screen widget
         introduction was dismissed or completed, under <code>daymark.widgetIntro</code>
         (<code>dismissed</code> or <code>added</code>). That flag stays on the device and is not sent
         anywhere. The Android app also stores one private app-state value in
@@ -307,7 +311,7 @@ export default function Privacy() {
           triggers that lookup.
         </li>
         <li>Choose Celsius or Fahrenheit for temperature display. Your choice is stored only in this browser or app&rsquo;s local storage under <code>daymark.unit</code>; valid values are <code>C</code> and <code>F</code>, and Celsius is used when no valid value is stored. It is not sent to any server, not synced to an account, and not used for telemetry.</li>
-        <li>Clear the language and temperature-unit preferences and application caches in your browser or device settings.</li>
+        <li>Clear the saved city, the language and temperature-unit preferences and application caches in your browser or device settings.</li>
       </ul>
 
       <h2>Changes and contact</h2>

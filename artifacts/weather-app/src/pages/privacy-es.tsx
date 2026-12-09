@@ -26,7 +26,7 @@ export default function PrivacyEs() {
       brandNote="Política de privacidad"
       backLabel="← Volver al tiempo"
       switcherLabel="Idioma de la política"
-      effectiveText="Fecha de entrada en vigor: 27 de octubre de 2026 · Última actualización: 8 de diciembre de 2026"
+      effectiveText="Fecha de entrada en vigor: 27 de octubre de 2026 · Última actualización: 9 de diciembre de 2026"
       tagline="Daymark — el tiempo, de forma sencilla"
     >
       <p>
@@ -193,7 +193,12 @@ export default function PrivacyEs() {
       <p>
         Daymark guarda el código de idioma en el almacenamiento local con <code>daymark.locale</code>.
         También recuerda tu unidad de temperatura preferida (<code>C</code> o <code>F</code>) con
-        <code>daymark.unit</code>. En Android también recuerda si se descartó o se completó la
+        <code>daymark.unit</code>. Cuando eliges tú mismo una ciudad — al seleccionar un resultado de
+        búsqueda o al nombrarla en una pregunta hablada — la guarda con <code>daymark.place</code> para
+        que el siguiente inicio se abra en esa ciudad en lugar de la ciudad predeterminada: el nombre
+        de la ciudad y coordenadas redondeadas a tres decimales (unos 110 m). Ese registro solo se
+        escribe para una ciudad que hayas elegido, nunca para la ciudad predeterminada ni a partir de
+        una ubicación del dispositivo, y no se envía a ninguna parte. En Android también recuerda si se descartó o se completó la
         introducción del widget de la pantalla de inicio, con <code>daymark.widgetIntro</code>
         (<code>dismissed</code> o <code>added</code>). Ese valor permanece en el dispositivo y no se
         envía. La app de Android también guarda un valor privado de estado en SharedPreferences con
@@ -310,7 +315,7 @@ export default function PrivacyEs() {
           activa esa búsqueda.
         </li>
         <li>Elegir Celsius o Fahrenheit para mostrar las temperaturas. La elección se guarda únicamente en el almacenamiento local de este navegador o aplicación con <code>daymark.unit</code>; los valores válidos son <code>C</code> y <code>F</code>, y se usa Celsius cuando no hay ningún valor válido guardado. No se envía a ningún servidor, no se sincroniza con ninguna cuenta y no se usa para telemetría.</li>
-        <li>Borrar las preferencias de idioma y de unidad y las cachés de la aplicación en los ajustes.</li>
+        <li>Borrar la ciudad guardada, las preferencias de idioma y de unidad y las cachés de la aplicación en los ajustes.</li>
       </ul>
 
       <h2>Cambios y contacto</h2>

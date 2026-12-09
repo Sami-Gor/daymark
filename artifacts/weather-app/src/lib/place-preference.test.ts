@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Place } from '@/lib/weather';
 import {
   PLACE_STORAGE_KEY,
+  roundCoordinate,
   clearStoredPlace,
   readStoredPlace,
   resolveStoredPlace,
@@ -25,8 +26,8 @@ const PARIS: Place = {
   name: 'Paris',
   country: 'France',
   admin1: 'Île-de-France',
-  latitude: 48.8534,
-  longitude: 2.3488,
+  latitude: 48.853,
+  longitude: 2.349,
   countryCode: 'FR',
   timezone: 'Europe/Paris',
 };
@@ -38,6 +39,22 @@ describe('stored place preference', () => {
 
   it('round-trips a place through storage and back', () => {
     expect(resolveStoredPlace(serializePlace(PARIS))).toEqual(PARIS);
+  });
+
+  it('clears the saved place without touching anything else', () => {
+    const store = new Map<string, string>([
+      [PLACE_STORAGE_KEY, serializePlace(PARIS)],
+      ['daymark.unit', 'F'],
+    ]);
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => void store.set(key, value),
+      removeItem: (key: string) => void store.delete(key),
+    });
+
+    clearStoredPlace();
+    expect(readStoredPlace()).toBeNull();
+    expect([...store.keys()]).toEqual(['daymark.unit']);
   });
 
   it('keeps only the place identity, never a payload or query', () => {
@@ -78,6 +95,18 @@ describe('stored place preference', () => {
       JSON.stringify({ name: ' Paris ', latitude: 48.8, longitude: 2.3, country: 7, timezone: '   ' }),
     );
     expect(place).toEqual({ name: 'Paris', latitude: 48.8, longitude: 2.3 });
+  });
+
+  it('rounds coordinates to three decimals so a raw fix cannot round-trip', () => {
+    expect(roundCoordinate(48.8534105)).toBe(48.853);
+    expect(roundCoordinate(2.3488009)).toBe(2.349);
+    expect(roundCoordinate(-0.0004)).toBe(0);
+    const stored = JSON.parse(
+      serializePlace({ name: 'Paris', latitude: 48.8534105, longitude: 2.3488009 }),
+    );
+    expect(stored.latitude).toBe(48.853);
+    expect(stored.longitude).toBe(2.349);
+    expect(JSON.stringify(stored)).not.toContain('48.8534');
   });
 
   it('reads what was written and clears it again', () => {
