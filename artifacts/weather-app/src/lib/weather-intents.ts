@@ -133,39 +133,85 @@ const PLACE_STOP_WORDS = new Set([
   'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday',
 ]);
 
+/*
+ * Recognition keeps apostrophes ("what's"), while the stop-word list is written
+ * without them ("whats"). Comparing the apostrophe-stripped form as well means a
+ * contraction can never be mistaken for a place name.
+ */
+function isPlaceStopWord(word: string): boolean {
+  return PLACE_STOP_WORDS.has(word) || PLACE_STOP_WORDS.has(word.replace(/'/g, ''));
+}
+
 function cleanPlaceName(raw: string): string | null {
   const words = raw.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  while (words.length && PLACE_STOP_WORDS.has(words[0])) words.shift();
-  while (words.length && PLACE_STOP_WORDS.has(words[words.length - 1])) words.pop();
-  if (!words.length || words.every((word) => PLACE_STOP_WORDS.has(word))) return null;
+  while (words.length && isPlaceStopWord(words[0])) words.shift();
+  while (words.length && isPlaceStopWord(words[words.length - 1])) words.pop();
+  if (!words.length || words.every(isPlaceStopWord)) return null;
   const value = words.join(' ');
   return /^[a-z][a-z' -]+$/.test(value) ? value : null;
 }
 
 /**
- * Extract a place explicitly named in a transcript. This is deliberately
- * conservative: a failed extraction returns null, which lets the caller keep
- * the selected location. A recognised place is never replaced by the default.
+ * A place reference carries how confident the extractor is:
+ *
+ * - `confident: true` — the speaker used a preposition ("weather in Paris"), so
+ *   an unresolved name is a real error worth reporting.
+ * - `confident: false` — the name was inferred from word order alone, which can
+ *   also match a fragment of the question itself ("what's the weather"). An
+ *   unresolved low-confidence reference must never block a normal weather
+ *   answer for the user's current location.
  */
-export function extractPlaceName(transcript: string | null | undefined): string | null {
+export type SpokenPlaceReference = {
+  name: string;
+  confident: boolean;
+};
+
+type PlacePattern = { pattern: RegExp; confident: boolean };
+
+const PLACE_PATTERNS: PlacePattern[] = [
+  {
+    pattern: /\b(?:in|at|for|near|a|pour|en|para|de)\s+([a-z][a-z' -]{1,60})$/,
+    confident: true,
+  },
+  {
+    pattern: /^([a-z][a-z' -]{1,60}?)\s+(?:weather|forecast|meteo|tiempo|pronostico)\b/,
+    confident: false,
+  },
+];
+
+/**
+ * Extract a place named in a transcript together with how it was found.
+ * This is deliberately conservative: a failed extraction returns null, which
+ * lets the caller keep the selected location. A recognised place is never
+ * replaced by the default.
+ */
+export function extractPlaceReference(transcript: string | null | undefined): SpokenPlaceReference | null {
   if (!transcript) return null;
   const normalized = normalizeTranscript(transcript);
   if (!normalized) return null;
-  const patterns = [
-    /\b(?:in|at|for|near|a|pour|en|para|de)\s+([a-z][a-z' -]{1,60})$/,
-    /^([a-z][a-z' -]{1,60}?)\s+(?:weather|forecast|meteo|tiempo|pronostico)\b/,
-  ];
-  for (const pattern of patterns) {
+  for (const { pattern, confident } of PLACE_PATTERNS) {
     const match = normalized.match(pattern);
     if (!match) continue;
-    const place = cleanPlaceName(match[1]);
-    if (place) return place;
+    const name = cleanPlaceName(match[1]);
+    if (!name) continue;
+    // A contraction that survived the stop-word pass ("what's") is a fragment
+    // of the question, not a place. Only the word-order heuristic is exposed to
+    // this; a prepositional name may legitimately contain an apostrophe.
+    if (!confident && name.includes("'")) continue;
+    return { name, confident };
   }
   return null;
 }
 
+/** Extract a place explicitly named in a transcript (name only). */
+export function extractPlaceName(transcript: string | null | undefined): string | null {
+  return extractPlaceReference(transcript)?.name ?? null;
+}
+
 export type SpokenPlaceResolution = {
   requestedName: string;
+  /** False when the name was inferred from word order rather than a preposition. */
+  confident: boolean;
   /** Null means geocoding found no result; the caller must not substitute London. */
   place: Place | null;
 };
@@ -180,16 +226,17 @@ export async function resolveSpokenPlace(
   locale: string | string[] | null | undefined,
   options: { signal?: AbortSignal } = {},
 ): Promise<SpokenPlaceResolution | null> {
-  const requestedName = extractPlaceName(transcript);
-  if (!requestedName) return null;
+  const reference = extractPlaceReference(transcript);
+  if (!reference) return null;
+  const requestedName = reference.name;
   const results = await searchPlaces(requestedName, {
     count: 5,
     language: resolveLocale(locale),
     signal: options.signal,
   });
-  if (!results.length) return { requestedName, place: null };
+  if (!results.length) return { requestedName, confident: reference.confident, place: null };
   const exact = results.find((result) => result.name.toLowerCase() === requestedName);
-  return { requestedName, place: exact ?? results[0] };
+  return { requestedName, confident: reference.confident, place: exact ?? results[0] };
 }
 
 /* One clock reading per response, so midnight cannot split an answer. */

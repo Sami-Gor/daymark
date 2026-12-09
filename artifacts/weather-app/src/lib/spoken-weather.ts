@@ -24,7 +24,14 @@ export async function resolveSpokenWeather(
     return { kind: 'unavailable', requestedName: '' };
   }
   if (!resolution) return null;
-  if (!resolution.place) return { kind: 'not-found', requestedName: resolution.requestedName };
+  if (!resolution.place) {
+    // Only a place the user actually named (preposition) is worth reporting as
+    // missing. A name inferred from word order is a guess; when geocoding has
+    // nothing for it, the question was not about that place, so answer for the
+    // current location instead of blocking the answer.
+    if (!resolution.confident) return null;
+    return { kind: 'not-found', requestedName: resolution.requestedName };
+  }
   try {
     return {
       kind: 'resolved',
