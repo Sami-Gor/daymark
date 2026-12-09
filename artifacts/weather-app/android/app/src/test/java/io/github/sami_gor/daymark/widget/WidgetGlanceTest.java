@@ -16,7 +16,7 @@ public class WidgetGlanceTest {
         assertEquals(WidgetGlance.Band.COMPACT, band(400, 179));
         assertEquals(WidgetGlance.Band.COMPACT, band(179, 400));
         assertEquals(WidgetGlance.Band.COMPACT, band(249, 299));
-        assertEquals(WidgetGlance.Band.COMPACT, band(250, 219));
+        assertEquals(WidgetGlance.Band.WIDE_COMPACT, band(250, 219));
         assertEquals(WidgetGlance.Band.METRICS, band(250, 220));
         assertEquals(WidgetGlance.Band.METRICS, band(250, 299));
         assertEquals(WidgetGlance.Band.STANDARD, band(250, 300));
@@ -28,6 +28,45 @@ public class WidgetGlanceTest {
         WidgetGlance.Presentation standard = WidgetGlance.present(250, 300, 1);
         assertTrue(standard.showHourly && standard.showDew && standard.sideBySide);
         assertTrue(WidgetGlance.present(110, 140, 1).compact());
+    }
+
+    @Test
+    public void wideShortSizesKeepTheTemperatureBesideAShortMetricColumn() {
+        // A four column by two row placement used to fall back to COMPACT and
+        // leave the right half of the widget empty. It must fill the width.
+        WidgetGlance.Presentation wide = WidgetGlance.present(320, 200, 1);
+        assertEquals(WidgetGlance.Band.WIDE_COMPACT, wide.band);
+        assertTrue(wide.sideBySide);
+        assertFalse(wide.compact());
+        assertTrue(wide.showAir);
+        assertTrue(wide.showUv);
+        assertFalse(wide.showDew);
+        assertFalse(wide.showSunrise);
+        assertFalse(wide.showSunset);
+        assertFalse(wide.showHourly);
+
+        // Too short for anything but the compact card, however wide it is.
+        assertTrue(WidgetGlance.present(400, 179, 1).compact());
+        // The narrow minimum stays a stacked compact card.
+        assertTrue(WidgetGlance.present(110, 140, 1).compact());
+        // A large font can no longer fit the metric column at that height.
+        assertTrue(WidgetGlance.present(320, 200, 1.5000001).compact());
+    }
+
+    @Test
+    public void airRowGivesWayBeforeTheCategoryBadgeIsTruncated() throws IOException {
+        for (String name : new String[] { "widget_weather_glance.xml", "widget_weather_glance_stacked.xml" }) {
+            String xml = new String(Files.readAllBytes(find(name)), java.nio.charset.StandardCharsets.UTF_8);
+            String row = xml.substring(xml.indexOf("android:id=\"@+id/widget_air_text\""));
+            row = row.substring(0, row.indexOf("/>"));
+            assertTrue(name + " must weight the air label", row.contains("android:layout_width=\"0dp\""));
+            assertTrue(name + " must weight the air label", row.contains("android:layout_weight=\"1\""));
+            String badge = xml.substring(xml.indexOf("android:id=\"@+id/widget_air_badge\""));
+            badge = badge.substring(0, badge.indexOf("/>"));
+            assertTrue(name + " must keep the badge at its natural width",
+                    badge.contains("android:layout_width=\"wrap_content\""));
+            assertFalse(name + " must not give the badge a weight", badge.contains("layout_weight"));
+        }
     }
 
     @Test
@@ -98,6 +137,8 @@ public class WidgetGlanceTest {
         for (int i = 0; i < 8 && dir != null; i++) {
             Path[] candidates = {
                     dir.resolve("src/main/res/xml").resolve(name),
+                    dir.resolve("src/main/res/layout").resolve(name),
+                    dir.resolve("app/src/main/res/layout").resolve(name),
                     dir.resolve("src/main/java/io/github/sami_gor/daymark/widget").resolve(name),
                     dir.resolve("app/src/main/res/xml").resolve(name),
                     dir.resolve("app/src/main/java/io/github/sami_gor/daymark/widget").resolve(name),

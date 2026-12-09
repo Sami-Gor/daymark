@@ -5,7 +5,7 @@ import java.util.List;
 /** Size, category and icon decisions that do not need the Android framework. */
 public final class WidgetGlance {
     public enum Band {
-        COMPACT, METRICS, STACKED_METRICS, STACKED_FULL, STANDARD, EXPANDED
+        COMPACT, WIDE_COMPACT, METRICS, STACKED_METRICS, STACKED_FULL, STANDARD, EXPANDED
     }
 
     public enum ConditionIcon {
@@ -97,12 +97,20 @@ public final class WidgetGlance {
         }
         int stackedAt = scale > 1.15d ? 480 : 420;
         Band band = classify(width, height, stackedAt);
-        boolean side = band == Band.METRICS || band == Band.STANDARD || band == Band.EXPANDED;
+        boolean side = band == Band.METRICS || band == Band.STANDARD || band == Band.EXPANDED
+                || band == Band.WIDE_COMPACT;
         boolean hourly = band == Band.STANDARD || band == Band.EXPANDED || band == Band.STACKED_FULL;
         boolean metrics = band != Band.COMPACT;
         boolean dew = metrics;
         boolean sunrise = metrics;
         boolean sunset = metrics;
+        // The short wide band keeps only the two rows that fit beside the
+        // temperature block: air quality and UV.
+        if (band == Band.WIDE_COMPACT) {
+            dew = false;
+            sunrise = false;
+            sunset = false;
+        }
         if (scale > 1.15d && (band == Band.STANDARD || band == Band.EXPANDED)) {
             band = Band.METRICS;
             side = true;
@@ -162,9 +170,13 @@ public final class WidgetGlance {
     }
 
     private static Band classify(int width, int height, int stackedAt) {
-        if (height < 180 || width < 180 || (width < 250 && height < 300) || (width >= 250 && height < 220)) {
+        if (height < 180 || width < 180 || (width < 250 && height < 300)) {
             return Band.COMPACT;
         }
+        // Wide but short (for example three or four columns at two rows) has room
+        // for the temperature block beside a short metric column, so it must not
+        // fall back to the narrow COMPACT layout and leave half the widget empty.
+        if (width >= 250 && height < 220) return Band.WIDE_COMPACT;
         if (width >= 250 && height < 300) return Band.METRICS;
         if (width < 250 && height < stackedAt) return Band.STACKED_METRICS;
         if (width < 250) return Band.STACKED_FULL;
