@@ -41,6 +41,7 @@ import {
 import { ensureLocalityIndex, lookupLocality } from '@/lib/locality';
 import { createWeatherRequestGate } from '@/lib/weather-requests';
 import { createPlaceSelectionController } from '@/lib/place-selection';
+import { readStoredPlace, storePlace } from '@/lib/place-preference';
 import { useLocale } from '@/hooks/use-locale';
 import { useUnit } from '@/hooks/use-unit';
 import { useWidgetForecastSync } from '@/hooks/use-widget-forecast-sync';
@@ -53,7 +54,10 @@ const LONDON = { name: 'London', admin1: 'England', country: 'United Kingdom', l
 function Home() {
   const { t, locale } = useLocale();
   const { unit, setUnit } = useUnit();
-  const [place, setPlace] = useState<Place>(LONDON);
+  // A city the user picked on purpose survives a cold start, including the one
+  // a tap on the home-screen widget causes; otherwise the app opens on London.
+  const [place, setPlace] = useState<Place>(() => readStoredPlace() ?? LONDON);
+  const initialPlace = useRef(place).current;
   const [weather, setWeather] = useState<WeatherPayload | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<WeatherErrorCode | ''>('');
@@ -100,6 +104,7 @@ function Home() {
     // A newer selection supersedes any in-flight "Use my location" request
     // (DAYMARK-LOC-001).
     selection.invalidate();
+    storePlace(nextPlace);
     setIsLocating(false);
     void loadWeather(nextPlace);
   }, [loadWeather]);
@@ -113,6 +118,7 @@ function Home() {
    */
   const applySpokenPlace = useCallback((spokenPlace: Place, payload: WeatherPayload) => {
     selection.invalidate();
+    storePlace(spokenPlace);
     setIsLocating(false);
     setLocationFailure(null);
     requestGate.begin(() => true); // supersede any in-flight forecast request
@@ -219,7 +225,7 @@ function Home() {
   // No location permission is requested on load (DAYMARK-SEC-002): the app
   // opens on the default location and only asks when the user presses the
   // location button.
-  useEffect(() => { void loadWeather(LONDON); }, [loadWeather]);
+  useEffect(() => { void loadWeather(initialPlace); }, [loadWeather, initialPlace]);
 
   // A fix that arrives after the app was backgrounded is stale. Invalidate the
   // pending location intent so it cannot replace a later user action or update

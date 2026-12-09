@@ -3,15 +3,23 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { LOCALE_STORAGE_KEY } from './i18n';
+import { PLACE_STORAGE_KEY } from './place-preference';
 import { UNIT_STORAGE_KEY } from './unit-preference';
 
 /*
  * Regression guard for the persisted-storage surface.
  *
- * The web/PWA is allowed exactly two app-controlled localStorage keys, both
+ * The web/PWA is allowed exactly three app-controlled localStorage keys, all
  * non-sensitive display preferences owned by dedicated modules:
  *   - `daymark.locale` (language) — lib/i18n.ts
  *   - `daymark.unit`   ('C' | 'F') — lib/unit-preference.ts
+ *   - `daymark.place`  (the city the user picked by search or voice, as a name
+ *     plus coordinates) — lib/place-preference.ts
+ * `daymark.place` exists because a cold start — including the one a tap on the
+ * home-screen widget causes — used to reset the app to the default city. It
+ * holds the place identity needed to ask for that forecast again and nothing
+ * else: no query text, no transcript, no weather payload, and no coordinates
+ * taken from the device location.
  * Location, search queries, transcripts, weather payloads and alert data must
  * never be persisted in web storage. The Android home-screen widget keeps one
  * native snapshot of the latest forecast the app already loaded; that store is
@@ -26,6 +34,7 @@ import { UNIT_STORAGE_KEY } from './unit-preference';
  */
 const APPROVED_LOCALE_KEY = 'daymark.locale';
 const APPROVED_UNIT_KEY = 'daymark.unit';
+const APPROVED_PLACE_KEY = 'daymark.place';
 const ANDROID_PERMISSION_PREFS = 'daymark.permissions';
 const ANDROID_PERMISSION_KEY = 'microphone-requested';
 const USER_STATE_APIS = ['sessionStorage', 'indexedDB', 'document.cookie', 'navigator.storage'];
@@ -50,18 +59,25 @@ function relative(file: string): string {
 }
 
 describe('persisted storage surface', () => {
-  it('approves only the locale and temperature-unit preferences as app-controlled localStorage keys', () => {
+  it('approves only the locale, temperature-unit and place preferences as app-controlled localStorage keys', () => {
     expect(LOCALE_STORAGE_KEY).toBe(APPROVED_LOCALE_KEY);
     expect(UNIT_STORAGE_KEY).toBe(APPROVED_UNIT_KEY);
+    expect(PLACE_STORAGE_KEY).toBe(APPROVED_PLACE_KEY);
     const owners = productionSourceFiles()
       .filter((file) => readFileSync(file, 'utf8').includes('localStorage'))
       .map(relative)
       .sort();
-    // Exactly two reviewed owners: a new module touching localStorage must
+    // Exactly four reviewed owners: a new module touching localStorage must
     // fail this test and be added here deliberately.
-    expect(owners).toEqual(['src/lib/i18n.ts', 'src/lib/unit-preference.ts', 'src/lib/widget-intro.ts']);
+    expect(owners).toEqual([
+      'src/lib/i18n.ts',
+      'src/lib/place-preference.ts',
+      'src/lib/unit-preference.ts',
+      'src/lib/widget-intro.ts',
+    ]);
     const keyConstantByOwner: Record<string, string> = {
       'src/lib/i18n.ts': 'LOCALE_STORAGE_KEY',
+      'src/lib/place-preference.ts': 'PLACE_STORAGE_KEY',
       'src/lib/unit-preference.ts': 'UNIT_STORAGE_KEY',
       'src/lib/widget-intro.ts': 'WIDGET_INTRO_KEY',
     };
