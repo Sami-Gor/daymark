@@ -2,11 +2,19 @@ import { PrivacyPolicyLayout } from '@/pages/privacy-layout';
 
 /*
  * French privacy policy for Daymark V1 (1.0.0, closed testing) and the
- * current V2 production app (2.2.0, and later production releases that keep
+ * current V2 production app (2.5.0, and later production releases that keep
  * these practices). Meaning-for-meaning translation of the English policy:
  * the deployed V1 website demo has browser voice controls; Android V2 has
  * on-device Parakeet input and local English Kokoro narration; French/Spanish
  * narration is unavailable in V2.
+ *
+ * État V2.5.0 (OD-3) : la narration est en anglais uniquement. La narration
+ * française et espagnole est reportée à la version 2.5.1 — cette page doit
+ * donc rester honnête pour un lecteur francophone : l'interface est traduite,
+ * mais la synthèse vocale du bulletin n'est pas encore proposée en français.
+ * L'audio est traité sur l'appareil et n'est jamais transmis ; seul le nom de
+ * lieu d'une question dictée part, sous forme de texte, vers le géocodage
+ * Open-Meteo.
  */
 
 export default function PrivacyFr() {
@@ -18,7 +26,7 @@ export default function PrivacyFr() {
       brandNote="Politique de confidentialité"
       backLabel="← Retour à la météo"
       switcherLabel="Langue de la politique"
-      effectiveText="Date d’entrée en vigueur : 27 octobre 2026 · Dernière mise à jour : 28 novembre 2026"
+      effectiveText="Date d’entrée en vigueur : 27 octobre 2026 · Dernière mise à jour : 9 décembre 2026"
       tagline="Daymark — la météo, simplement"
     >
       <p>
@@ -38,7 +46,7 @@ export default function PrivacyFr() {
 
       <h2>Transition V2 / V1</h2>
       <p>
-        Cette politique couvre l’application Daymark V2 en production (actuellement la version 2.2.0,
+        Cette politique couvre l’application Daymark V2 en production (actuellement la version 2.5.0,
         ainsi que les versions de production ultérieures qui conservent les pratiques décrites ici)
         et Daymark V1 (version 1.0.0), qui reste en test fermé et peut aussi rester installée sur un
         appareil.
@@ -86,6 +94,19 @@ export default function PrivacyFr() {
         géocodage d’Open-Meteo pour proposer des lieux correspondants. Daymark n’enregistre pas vos
         recherches. Daymark n’exploite pas de backend ni de serveur d’application pour les comptes,
         l’historique météo, les recherches ou les données vocales.
+      </p>
+      <p>
+        Ces trois hôtes Open-Meteo constituent l’ensemble des serveurs contactés par le code de
+        Daymark. Il n’y a ni point de collecte d’audience, ni rapport de plantage, ni vérification de
+        mise à jour, ni récupération de configuration. L’application Android ne télécharge aucun
+        modèle, aucune voix ni jeu de données de localités à l’exécution : ils sont intégrés à
+        l’application. Le modèle vocal Parakeet étant volumineux, Google Play le livre sous forme de
+        pack de ressources installé avec l’application : ce téléchargement est effectué par Play, et
+        non par un serveur Daymark, selon la
+        <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">politique de confidentialité de Google</a>.
+        La version web/PWA charge en outre ses propres pages, scripts, styles, polices et fichiers de
+        données depuis l’hébergement statique de Daymark, c’est-à-dire l’hébergement Cloudflare Pages
+        décrit dans la section « Tiers » ci-dessous.
       </p>
 
       <h2>Données de localisation</h2>
@@ -140,30 +161,56 @@ export default function PrivacyFr() {
       <h2>Entrée vocale Android (Ask Daymark)</h2>
       <p>
         Ask Daymark est facultatif sur Android. Il démarre uniquement lorsque vous appuyez sur le
-        bouton du microphone et accordez l’autorisation. La reconnaissance utilise le modèle Parakeet
-        TDT 0.6B v3 int8 intégré, via le runtime sherpa-onnx sur l’appareil. L’audio est capturé
+        bouton du microphone et accordez l’autorisation. Votre voix est traitée sur l’appareil : la
+        reconnaissance utilise le modèle Parakeet TDT 0.6B v3 int8 intégré, via le runtime
+        sherpa-onnx, et aucun audio n’est envoyé pour la reconnaissance. L’audio est capturé
         temporairement pendant cette session déclenchée par vous et conservé en mémoire pour la
         reconnaissance ; Daymark n’enregistre ni ne conserve intentionnellement l’audio ou la
-        transcription, et ne les envoie pas à un serveur vocal Daymark. Le parcours Android n’utilise
-        ni Android SpeechRecognizer, ni la reconnaissance du navigateur, ni un recognizer en ligne de
-        secours dans le code. Il s’agit d’une constatation du code et des tests automatisés, et non
-        d’une preuve indépendante au niveau des paquets d’une absence totale de trafic.
+        transcription, et ne les envoie pas à un serveur Daymark. Le parcours Android n’utilise ni
+        Android SpeechRecognizer, ni la reconnaissance du navigateur, ni un recognizer en ligne de
+        secours dans le code.
+      </p>
+      <p>
+        L’audio brut n’est pas transmis hors de l’appareil par Daymark. Ce qui peut sortir de
+        l’appareil, c’est le texte de votre question : si vous nommez un lieu (« quel temps fait-il à
+        Porto ? »), le nom de lieu reconnu est envoyé sous forme de texte au service de géocodage
+        d’Open-Meteo pour retrouver la localisation, exactement comme si vous l’aviez saisi dans le
+        champ de recherche, puis la prévision de ce lieu est demandée à Open-Meteo. Si le lieu est
+        introuvable ou si la requête échoue, Daymark le signale au lieu de remplacer le lieu par un
+        autre. Ce comportement (audio et texte) est établi par l’examen du code et par des tests
+        automatisés, et non par une capture indépendante des paquets de la version publiée ; il n’est
+        donc pas présenté comme une preuve d’absence totale de trafic pour toute configuration.
       </p>
 
       <h2>Narration Android</h2>
       <p>
-        La narration en anglais est générée sur votre appareil par le modèle Kokoro intégré. Daymark
-        ne stocke pas le texte de narration. La narration en français et en espagnol n’est pas
-        disponible dans V2 et est prévue pour une version future ; Daymark affiche un message
-        d’indisponibilité et ne se rabat ni sur la synthèse vocale Android, ni sur une voix réseau,
-        ni sur la synthèse du navigateur.
+        La narration en anglais est générée sur votre appareil par le modèle Kokoro intégré et l’audio
+        est lu localement ; le texte narré et l’audio produit restent sur l’appareil. Daymark ne
+        stocke pas le texte de narration.
+      </p>
+      <p>
+        Dans la version 2.5.0, la narration est uniquement en anglais. La narration en français et en
+        espagnol n’est pas proposée dans cette version : elle est reportée à la version 2.5.1.
+        Daymark affiche un message d’indisponibilité et ne se rabat ni sur la synthèse vocale Android,
+        ni sur une voix réseau, ni sur la synthèse du navigateur. Le choix de la langue de l’interface
+        ne change rien à ce point : une interface française est entièrement prise en charge pour le
+        texte, mais la commande de narration ne lit pas encore le bulletin en français.
       </p>
 
       <h2>Informations stockées sur votre appareil</h2>
       <p>
         Daymark stocke le code de langue dans le stockage local sous <code>daymark.locale</code>.
         Daymark mémorise aussi votre choix d’unité de température (<code>C</code> ou <code>F</code>)
-        sous <code>daymark.unit</code>. L’application Android stocke aussi une valeur d’état privée dans SharedPreferences sous
+        sous <code>daymark.unit</code>. Lorsque vous choisissez vous-même une ville — en sélectionnant un
+        résultat de recherche ou en la nommant dans une question vocale — Daymark la conserve sous
+        <code>daymark.place</code> afin que le prochain lancement s’ouvre sur cette ville plutôt que
+        sur la ville par défaut : le nom de la ville et des coordonnées arrondies à trois décimales
+        (environ 110 m). Cet enregistrement n’est écrit que pour une ville que vous avez choisie,
+        jamais pour la ville par défaut ni à partir d’une position de l’appareil, et il n’est envoyé
+        nulle part. Sur Android, Daymark retient aussi si l’introduction du widget
+        d’écran d’accueil a été ignorée ou terminée, sous <code>daymark.widgetIntro</code>
+        (<code>dismissed</code> ou <code>added</code>). Cette valeur reste sur l’appareil et n’est pas
+        envoyée. L’application Android stocke aussi une valeur d’état privée dans SharedPreferences sous
         <code>daymark.permissions</code> : le booléen <code>microphone-requested</code>, utilisé
         uniquement pour éviter de répéter une demande d’autorisation de microphone après qu’elle a
         déjà été demandée ou refusée.
@@ -173,6 +220,14 @@ export default function PrivacyFr() {
         et la recherche de localité utilise Cache Storage pour le jeu de données statique ; ce sont des
         ressources de l’application, pas un historique utilisateur.
         L’application Android charge le jeu de données depuis ses ressources intégrées.
+      </p>
+      <p>
+        Le moteur de narration Android copie aussi le modèle et les fichiers de voix Kokoro intégrés
+        (environ 93 Mo) depuis le paquet de l’application vers son propre stockage privé la première
+        fois que la narration est utilisée, car le moteur les charge depuis un chemin de fichier. Ce
+        sont des copies des ressources livrées avec l’application, et non vos données. L’application
+        déclare ses données exclues de la sauvegarde Android et du transfert d’appareil à appareil :
+        elles ne sont donc ni téléversées ni copiées vers un autre appareil.
       </p>
       <p>
         Sur Android, vous pouvez ajouter un widget météo à l’écran d’accueil, le redimensionner et
@@ -223,7 +278,14 @@ export default function PrivacyFr() {
         <li>
           Les modèles Parakeet et Kokoro et le runtime sherpa-onnx sont intégrés à l’application
           Android ou livrés comme ressources de l’application. Ils s’exécutent sur l’appareil pour les
-          fonctions décrites ci-dessus.
+          fonctions décrites ci-dessus et ne sont pas contactés comme des services.
+        </li>
+        <li>
+          Google Play — livraison de l’application et du pack de ressources du modèle Parakeet, trop
+          volumineux pour le paquet de base. Play fait partie de la distribution Android elle-même et
+          gère ce téléchargement selon la politique de confidentialité de Google. Daymark n’exploite
+          aucun serveur pour cela et ne reçoit par ce canal ni audio, ni transcription, ni donnée
+          météo.
         </li>
       </ul>
       <p>
@@ -263,8 +325,13 @@ export default function PrivacyFr() {
         <li>Refuser ou révoquer la localisation dans les réglages du navigateur ou de l’appareil.</li>
         <li>Sur Android, ne pas utiliser Ask Daymark et se passer du microphone.</li>
         <li>Refuser ou révoquer le microphone à tout moment.</li>
+        <li>
+          Poser vos questions sur le lieu déjà affiché si vous préférez qu’aucun nom de lieu ne soit
+          envoyé au géocodage Open-Meteo : c’est le fait de nommer un autre lieu dans une question
+          dictée qui déclenche cette recherche.
+        </li>
         <li>Choisir Celsius ou Fahrenheit pour l’affichage des températures. Ce choix est stocké uniquement dans le stockage local de ce navigateur ou de cette application sous <code>daymark.unit</code> ; les valeurs valides sont <code>C</code> et <code>F</code>, et Celsius est utilisée lorsqu’aucune valeur valide n’est enregistrée. Il n’est envoyé à aucun serveur, n’est pas synchronisé avec un compte et n’est pas utilisé pour la télémétrie.</li>
-        <li>Effacer les préférences de langue et d’unité et les caches de l’application dans les réglages.</li>
+        <li>Effacer la ville enregistrée, les préférences de langue et d’unité et les caches de l’application dans les réglages.</li>
       </ul>
 
       <h2>Modifications et contact</h2>

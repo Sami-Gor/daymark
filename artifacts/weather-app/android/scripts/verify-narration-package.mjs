@@ -7,20 +7,42 @@ const [archive] = process.argv.slice(2);
 if (!archive || !existsSync(archive)) { console.error('usage: verify-narration-package.mjs <apk|aab>'); process.exit(2); }
 const list = execFileSync('unzip', ['-Z1', archive], { encoding: 'utf8' }).split('\n');
 const prefix = list.includes('base/manifest/AndroidManifest.xml') ? 'base/' : '';
-const checks = [
+// Required in every 2.5.0 package (OD-3: English-only narration). This list
+// mirrors daymark-voice/kokoro-assets.sha256 and
+// scripts/ci/verify_android_package.py: the model and the English voice are
+// gated. The French and Spanish voices are pinned below but OPTIONAL, so an
+// English-only build passes while a build that does carry them still cannot
+// ship different bytes.
+const requiredAssets = [
   ['assets/kokoro/model_quantized.onnx', 'fbae9257e1e05ffc727e951ef9b9c98418e6d79f1c9b6b13bd59f5c9028a1478'],
   ['assets/kokoro/bm_fable.bin', 'f889083196807b4adb15e9204252165f503b8d33d3982e681c52443c49d798f1'],
+];
+const optionalAssets = [
   ['assets/kokoro/ff_siwis.bin', 'a35f5675ad08948e326ae75fd0ea16ba5d0042e4f76b5f3d1df77d0a48c54861'],
   ['assets/kokoro/em_alex.bin', '27809e9eafdcbcfff90a3016c697568676531de2a2c39cee29c96c7bd6b83e95'],
 ];
 let failed = false;
-for (const [asset, expected] of checks) {
-  const entry = prefix + asset;
-  if (!list.includes(entry)) { console.error('MISSING ' + entry); failed = true; continue; }
+const hashEntry = (entry, expected, label) => {
   const data = execFileSync('unzip', ['-p', archive, entry], { maxBuffer: 256 * 1024 * 1024 });
   const actual = createHash('sha256').update(data).digest('hex');
   if (actual !== expected) { console.error('HASH MISMATCH ' + entry + ' ' + actual); failed = true; }
-  else console.log('OK ' + entry + ' ' + actual);
+  else console.log('OK ' + label + ' ' + entry + ' ' + actual);
+};
+for (const [asset, expected] of requiredAssets) {
+  const entry = prefix + asset;
+  if (!list.includes(entry)) { console.error('MISSING ' + entry); failed = true; continue; }
+  hashEntry(entry, expected, 'required');
+}
+const presentOptional = [];
+for (const [asset, expected] of optionalAssets) {
+  const entry = prefix + asset;
+  if (!list.includes(entry)) { console.log('absent (optional in 2.5.0) ' + entry); continue; }
+  presentOptional.push(asset.split('/').pop());
+  hashEntry(entry, expected, 'optional-present');
+}
+if (presentOptional.length > 0) {
+  console.log('note: this package also carries ' + presentOptional.join(', ') +
+    '; 2.5.0 narration is English-only (OD-3), so that is unused payload');
 }
 for (const name of ['THIRD-PARTY-NOTICES.md', 'Apache-2.0.txt', 'GPL-3.0.txt', 'MULTILINGUAL-VOICE-NOTICE.txt']) {
   const entry = prefix + 'assets/licenses/' + name;

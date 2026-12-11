@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { classifyNativeNarrationFailure, createSpeechRouter } from './speech-router';
+import { normalizeNarrationText } from './speech-number-normalizer';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -41,24 +42,28 @@ describe('createSpeechRouter', () => {
     expect(handlers.onEnd).not.toHaveBeenCalled();
   });
 
-  it('routes French and Spanish to local Kokoro with their locales', async () => {
+  it('refuses French and Spanish narration before synthesis in the English-only build', async () => {
+    // OD-3: V2.5.0 ships English narration only. The deferral must surface as
+    // a stable code and must never reach native synthesis with a voice that is
+    // not packaged.
     const native = makeNative();
     const router = createSpeechRouter(android, native);
-    await router.speak('Bonjour.', 'fr-FR', {});
-    await router.speak('Buenos días.', 'es-ES', {});
-    expect(native.speak).toHaveBeenNthCalledWith(1, 'Bonjour.', 'fr-FR', undefined);
-    expect(native.speak).toHaveBeenNthCalledWith(2, 'Buenos días.', 'es-ES', undefined);
+    const onError = vi.fn();
+    await router.speak('Bonjour.', 'fr-FR', { onError });
+    await router.speak('Buenos días.', 'es-ES', { onError });
+    expect(native.speak).not.toHaveBeenCalled();
+    expect(onError).toHaveBeenNthCalledWith(1, 'french-spanish-unavailable');
+    expect(onError).toHaveBeenNthCalledWith(2, 'french-spanish-unavailable');
   });
 
-  it('normalises numbers before native phonemisation', async () => {
-    const native = makeNative();
-    const router = createSpeechRouter(android, native);
-    await router.speak('Il fait 12 degrés avec 25 km/h.', 'fr-FR', {});
-    await router.speak('Hace 12 grados con 25 km/h.', 'es-ES', {});
-    expect(native.speak.mock.calls[0][0]).toContain('douze');
-    expect(native.speak.mock.calls[0][0]).toContain('vingt-cinq');
-    expect(native.speak.mock.calls[1][0]).toContain('doce');
-    expect(native.speak.mock.calls[1][0]).toContain('veinticinco');
+  it('normalises numbers for the deferred locales at the text layer', async () => {
+    // The router no longer sends fr/es text to the engine in V2.5.0, but the
+    // normaliser itself must stay correct so V2.5.1 can enable the voices
+    // without re-deriving the spoken-number rules.
+    expect(normalizeNarrationText('Il fait 12 degrés avec 25 km/h.', 'fr-FR')).toContain('douze');
+    expect(normalizeNarrationText('Il fait 12 degrés avec 25 km/h.', 'fr-FR')).toContain('vingt-cinq');
+    expect(normalizeNarrationText('Hace 12 grados con 25 km/h.', 'es-ES')).toContain('doce');
+    expect(normalizeNarrationText('Hace 12 grados con 25 km/h.', 'es-ES')).toContain('veinticinco');
   });
 
   it('passes a TTS segmentation plan for a long briefing', async () => {
@@ -85,10 +90,10 @@ describe('createSpeechRouter', () => {
 
   it('surfaces native failures and preserves stable codes', async () => {
     const native = makeNative();
-    native.speak.mockRejectedValue(new Error('Kokoro asset integrity mismatch for em_alex.bin'));
+    native.speak.mockRejectedValue(new Error('Kokoro asset integrity mismatch for bm_fable.bin'));
     const router = createSpeechRouter(android, native);
     const onError = vi.fn();
-    await router.speak('Buenos días.', 'es-ES', { onError });
+    await router.speak('Good morning.', 'en-GB', { onError });
     expect(onError).toHaveBeenCalledWith('voice-asset-invalid');
     expect(classifyNativeNarrationFailure(new Error('AudioTrack.write failed: -4'))).toBe('playback-failed');
   });

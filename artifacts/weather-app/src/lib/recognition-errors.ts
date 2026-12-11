@@ -23,6 +23,9 @@ export type RecognitionErrorCode =
   | 'empty-transcript'
   | 'model-rejected'
   | 'decode-failed'
+  /* recognition-locale codes (F1) */
+  | 'language-mismatch'
+  | 'language-unsupported'
   /* capture and permission codes */
   | 'audio-capture'
   | 'not-allowed'
@@ -49,6 +52,8 @@ export const RECOGNITION_ERROR_CODES: readonly RecognitionErrorCode[] = [
   'empty-transcript',
   'model-rejected',
   'decode-failed',
+  'language-mismatch',
+  'language-unsupported',
   'audio-capture',
   'not-allowed',
   'permission-denied',
@@ -115,6 +120,7 @@ export function recognitionErrorStage(code: string | null | undefined): Recognit
     case 'empty-transcript':
     case 'model-rejected':
     case 'decode-failed':
+    case 'language-mismatch':
     case 'timeout':
       return 'decode';
     case 'offline-unavailable':
@@ -126,6 +132,7 @@ export function recognitionErrorStage(code: string | null | undefined): Recognit
       return 'model';
     case 'session-busy':
     case 'invalid-session':
+    case 'language-unsupported':
       return 'session';
     default:
       return 'unknown';
@@ -188,6 +195,9 @@ export function classifyNativeStartFailure(message: string): string {
   }
   // The native start call can also reject because a previous session is still
   // live; keep those codes stable instead of collapsing them into `unknown`.
+  if (/language-unsupported/i.test(message)) {
+    return 'language-unsupported';
+  }
   if (/session-busy/i.test(message)) {
     return 'session-busy';
   }

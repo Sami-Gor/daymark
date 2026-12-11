@@ -1,0 +1,30 @@
+# Kokoro native libraries: build-provenance record, not a byte-for-byte pin.
+#
+# libkokoro_jni.so and libc++_shared.so are outputs of
+# android/kokoro-poc/scripts/build-kokoro-android.sh (Rust 1.98.1 for
+# aarch64-linux-android, NDK 29.0.14206865, ONNX Runtime 1.28.0 statically
+# linked, Cargo.lock + the Daymark patches), not downloads. The digests below
+# are the ones observed on the build that produced the first reviewed
+# candidate; they are recorded so a release packet can say what it shipped and
+# so a rebuild can be compared against them.
+#
+# They are NOT enforced byte-for-byte, and that is deliberate:
+#   * the NDK's libc++_shared.so differs between SDK images, so a CI build of
+#     the same sources produces different bytes (exact-SHA run 48150554619:
+#     libc++_shared.so c4c2fe5c… locally vs 0c52cfab… in CI);
+#   * the value therefore cannot be a release condition without failing a
+#     correct build, and a pin that has to be re-cut on every host is not a
+#     control.
+# What is enforced instead:
+#   * :daymark-voice:verifyKokoroReleaseAssets - both files present, non-empty,
+#     real little-endian AArch64 ELF, in the staged module;
+#   * :daymark-voice:verifyKokoroArchiveAssets - the same check inside every
+#     produced APK/AAB, plus "packaging must not grow a library";
+#   * the CI staging step (Record Kokoro JNI identity /
+#     verify_android_package.py stage) writes the digests it actually built
+#     into BUILD-PROVENANCE.txt and SHA256SUMS next to the retained artifacts.
+#
+# Format: sha256sum(1), module-relative paths.
+
+0369e9b332fee8121715f63ae269dea9cf65d47f200009f9892912e4ff283b3d  src/main/jniLibs/arm64-v8a/libkokoro_jni.so
+c4c2fe5cbcb1fba0003a31fc7ab29a9bb12df6cc187ec45a806462540e83d93b  src/main/jniLibs/arm64-v8a/libc++_shared.so

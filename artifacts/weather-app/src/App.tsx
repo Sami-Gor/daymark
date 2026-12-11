@@ -40,24 +40,34 @@ import {
 } from '@/lib/location-feedback';
 import { ensureLocalityIndex, lookupLocality } from '@/lib/locality';
 import { createWeatherRequestGate } from '@/lib/weather-requests';
+import { createPlaceSelectionController } from '@/lib/place-selection';
+import { readStoredPlace, storePlace } from '@/lib/place-preference';
 import { useLocale } from '@/hooks/use-locale';
 import { useUnit } from '@/hooks/use-unit';
 import { useWidgetForecastSync } from '@/hooks/use-widget-forecast-sync';
+import { WidgetIntro } from '@/components/weather/WidgetIntro';
+import { introDecision, readWidgetIntroFlag, writeWidgetIntroFlag } from '@/lib/widget-intro';
+import { widgetHasPlaced } from '@/lib/widget-sync';
 
 const LONDON = { name: 'London', admin1: 'England', country: 'United Kingdom', latitude: 51.5074, longitude: -0.1278 };
 
 function Home() {
   const { t, locale } = useLocale();
   const { unit, setUnit } = useUnit();
-  const [place, setPlace] = useState<Place>(LONDON);
+  // A city the user picked on purpose survives a cold start, including the one
+  // a tap on the home-screen widget causes; otherwise the app opens on London.
+  const [place, setPlace] = useState<Place>(() => readStoredPlace() ?? LONDON);
+  const initialPlace = useRef(place).current;
   const [weather, setWeather] = useState<WeatherPayload | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<WeatherErrorCode | ''>('');
   const [isLocating, setIsLocating] = useState(false);
   const [locationFailure, setLocationFailure] = useState<LocationFailure | null>(null);
   const requestGate = useRef(createWeatherRequestGate()).current;
-  const selectionId = useRef(0);
+  const selection = useRef(createPlaceSelectionController()).current;
   const isAndroidNative = Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+  const [widgetIntroOpen, setWidgetIntroOpen] = useState(false);
+  const widgetIntroDecided = useRef(false);
 
   const loadWeather = useCallback(async (
     nextPlace: Place,
@@ -93,10 +103,29 @@ function Home() {
   const selectPlace = useCallback((nextPlace: Place) => {
     // A newer selection supersedes any in-flight "Use my location" request
     // (DAYMARK-LOC-001).
-    selectionId.current += 1;
+    selection.invalidate();
+    storePlace(nextPlace);
     setIsLocating(false);
     void loadWeather(nextPlace);
   }, [loadWeather]);
+
+  /*
+   * A place the user named by voice comes with its forecast already fetched, so
+   * it is applied straight to the visible pair instead of being refetched. It
+   * takes over the same bookkeeping as a typed selection: any in-flight
+   * geolocation fix or weather request is invalidated, so a slow "Use my
+   * location" answer can never replace the city the user just spoke.
+   */
+  const applySpokenPlace = useCallback((spokenPlace: Place, payload: WeatherPayload) => {
+    selection.invalidate();
+    storePlace(spokenPlace);
+    setIsLocating(false);
+    setLocationFailure(null);
+    requestGate.begin(() => true); // supersede any in-flight forecast request
+    setPlace(spokenPlace);
+    setWeather(payload);
+    setError('');
+  }, [requestGate, selection]);
 
   const findMe = useCallback(() => {
     if (!navigator.geolocation) {
@@ -105,13 +134,30 @@ function Home() {
     }
     // A new attempt replaces any stale location notice, including a denial.
     setLocationFailure(null);
-    const id = ++selectionId.current;
+    const id = selection.nextId();
     setIsLocating(true);
     setError('');
+    // WebView geolocation can remain pending when the permission is revoked or
+    // the platform never invokes either callback. Keep an independent UI
+    // deadline so the user always gets the localized retry/fallback notice.
+    let locationDeadline: ReturnType<typeof setTimeout> | undefined;
+    const clearLocationDeadline = () => {
+      if (locationDeadline !== undefined) {
+        clearTimeout(locationDeadline);
+        locationDeadline = undefined;
+      }
+    };
+    locationDeadline = setTimeout(() => {
+      if (id !== selection.currentId()) return;
+      selection.invalidate(); // late native callbacks must not replace the fallback
+      setIsLocating(false);
+      setLocationFailure('timeout');
+    }, 12500);
     // The locality dataset loads in parallel with the GPS fix; it only ever
     // improves the place label and never delays weather (see below).
     void ensureLocalityIndex().catch(() => undefined);
     navigator.geolocation.getCurrentPosition(async ({ coords }) => {
+      clearLocationDeadline();
       // Both Android and web/PWA apply the same latitude-aware on-device grid
       // (0.025° latitude minimum; longitude widens where needed to preserve
       // 3 km²). Android additionally requests only ACCESS_COARSE_LOCATION, so
@@ -122,7 +168,7 @@ function Home() {
       } catch {
         // A malformed or non-finite fix must not leave the button stuck in
         // "Finding you…" or reach Open-Meteo.
-        if (id === selectionId.current) {
+        if (id === selection.currentId()) {
           setIsLocating(false);
           setLocationFailure('invalid');
         }
@@ -131,15 +177,15 @@ function Home() {
       const { latitude, longitude } = fix;
       try {
         // A newer search or location interaction wins over this older one.
-        if (id !== selectionId.current) return;
+        if (id !== selection.currentId()) return;
         const fallbackName = t('current.yourLocation');
         // Weather starts immediately from the privacy-filtered coordinates; naming is
         // enhancement-only and is resolved locally while weather loads.
         const loaded = await loadWeather(
           { name: fallbackName, latitude, longitude },
-          () => id === selectionId.current,
+          () => id === selection.currentId(),
         );
-        if (!loaded || id !== selectionId.current) return;
+        if (!loaded || id !== selection.currentId()) return;
         // A successful fix clears any earlier denial/timeout notice.
         setLocationFailure(null);
         let match: Awaited<ReturnType<typeof lookupLocality>> = null;
@@ -150,19 +196,20 @@ function Home() {
           // must not clear the forecast that just loaded.
           return;
         }
-        if (!match || match.confidence === 'low' || id !== selectionId.current) return;
+        if (!match || match.confidence === 'low' || id !== selection.currentId()) return;
         // Update only the label, only for the current intent, and only while
         // the GPS fallback is still displayed. Weather is never refetched.
         setPlace((current) => (
-          id === selectionId.current && current.name === fallbackName
+          id === selection.currentId() && current.name === fallbackName
             ? { ...current, name: match.name }
             : current
         ));
       } finally {
-        if (id === selectionId.current) setIsLocating(false);
+        if (id === selection.currentId()) setIsLocating(false);
       }
     }, (geoError) => {
-      if (id !== selectionId.current) return;
+      clearLocationDeadline();
+      if (id !== selection.currentId()) return;
       setIsLocating(false);
       setLocationFailure(locationFailureFromCode(geoError?.code));
     }, {
@@ -178,7 +225,7 @@ function Home() {
   // No location permission is requested on load (DAYMARK-SEC-002): the app
   // opens on the default location and only asks when the user presses the
   // location button.
-  useEffect(() => { void loadWeather(LONDON); }, [loadWeather]);
+  useEffect(() => { void loadWeather(initialPlace); }, [loadWeather, initialPlace]);
 
   // A fix that arrives after the app was backgrounded is stale. Invalidate the
   // pending location intent so it cannot replace a later user action or update
@@ -186,7 +233,7 @@ function Home() {
   useEffect(() => {
     const cancelLocationOnHide = () => {
       if (document.visibilityState !== 'hidden') return;
-      selectionId.current += 1;
+      selection.invalidate();
       setIsLocating(false);
     };
     document.addEventListener('visibilitychange', cancelLocationOnHide);
@@ -205,10 +252,29 @@ function Home() {
   const privacyHref = locale === 'fr' ? '/fr/privacy' : locale === 'es' ? '/es/privacy' : '/privacy';
   useWidgetForecastSync(weather, place, unit, locale);
 
+  useEffect(() => {
+    if (!weather || !isAndroidNative || widgetIntroDecided.current) return undefined;
+    let cancel = false;
+    void (async () => {
+      const placed = await widgetHasPlaced();
+      if (cancel) return;
+      const decision = introDecision({
+        isAndroid: true,
+        weatherReady: true,
+        flag: readWidgetIntroFlag(),
+        widgetsPlaced: placed,
+      });
+      if (decision === 'record-added') writeWidgetIntroFlag('added');
+      if (decision === 'show') setWidgetIntroOpen(true);
+      widgetIntroDecided.current = true;
+    })();
+    return () => { cancel = true; };
+  }, [weather, isAndroidNative]);
+
   return (
     <div className="weather-app">
       <div className="app-shell">
-        <TopBar unit={unit} onUnitChange={setUnit} onFindMe={() => findMe()} isLocating={isLocating} isRefreshing={isRefreshing} />
+        <TopBar unit={unit} onUnitChange={setUnit} onFindMe={() => findMe()} isLocating={isLocating} isRefreshing={isRefreshing} onAddWidget={isAndroidNative ? () => setWidgetIntroOpen(true) : undefined} />
 
         {locationFailure && (
           <div className="refresh-error" role="alert" data-testid="location-notice">
@@ -244,6 +310,7 @@ function Home() {
                 isLocating={isLocating}
                 onFindMe={() => findMe()}
                 onSelectPlace={selectPlace}
+                onSpokenPlace={applySpokenPlace}
               />
               <WeatherAlerts weather={weather} unit={unit} />
               <div className="content-grid">
@@ -265,6 +332,9 @@ function Home() {
           <p className="web-demo-note" data-testid="web-demo-note">
             {t('demo.webLimited')}
           </p>
+        )}
+        {isAndroidNative && (
+          <WidgetIntro open={widgetIntroOpen} weather={weather} place={place} unit={unit} onClose={() => setWidgetIntroOpen(false)} />
         )}
         <footer className="footer-note"><span><CalendarDays size={11} style={{ verticalAlign: 'middle', marginRight: 5 }} /> {t('footer.by')}</span><span className="footer-links"><a href="https://open-meteo.com/" target="_blank" rel="noreferrer" data-testid="link-open-meteo">open-meteo.com</a><Link href={privacyHref} data-testid="link-privacy">{t('footer.privacy')}</Link></span></footer>
       </div>

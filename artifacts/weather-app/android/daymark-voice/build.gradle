@@ -19,11 +19,16 @@ android {
     }
 
     buildTypes {
+        // V2.5.0 ships English-only narration (owner decision OD-3). French
+        // (ff_siwis) and Spanish (em_alex) narration is deferred to V2.5.1;
+        // this is the single switch that enables it. Both variants are pinned
+        // to the same value so a debug build cannot silently diverge from the
+        // release behaviour that the JVM voice-policy tests assert.
         debug {
-            buildConfigField "boolean", "MULTILINGUAL_NARRATION", "true"
+            buildConfigField "boolean", "MULTILINGUAL_NARRATION", "false"
         }
         release {
-            buildConfigField "boolean", "MULTILINGUAL_NARRATION", "true"
+            buildConfigField "boolean", "MULTILINGUAL_NARRATION", "false"
         }
     }
 
@@ -41,6 +46,18 @@ android {
 // packaged below, so the pin cannot be pointed at a different artifact. See
 // gradle/sherpa-aar-integrity.gradle.
 apply from: '../gradle/sherpa-aar-integrity.gradle'
+
+// Fail-closed SHA-256 verification of the staged Kokoro runtime (the arm64
+// native libraries, the model and the English voice). The pins live in
+// kokoro-assets.sha256 next to this file; the binaries themselves are gitignored
+// and reproduced by tools/stage-kokoro-assets.sh. The plugin registers
+// verifyKokoroReleaseAssets (staging) and verifyKokoroArchiveAssets (the
+// packaged APK/AAB) and wires both into every assemble/bundle path of this
+// module and of :app - debug included, because a build without libkokoro_jni.so
+// installs fine and then crashes at cold start in
+// KokoroLocalTtsEngine's static initialiser. See
+// gradle/kokoro-assets-integrity.gradle and KOKORO-ASSETS-PROVENANCE.md.
+apply from: '../gradle/kokoro-assets-integrity.gradle'
 
 dependencies {
     implementation project(':capacitor-android')

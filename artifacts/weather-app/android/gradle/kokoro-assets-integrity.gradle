@@ -1,0 +1,568 @@
+/*
+ * Fail-closed integrity gates for the Kokoro V2.5.0 assets of DaymarkVoice.
+ *
+ * Two distinct problems are guarded here, because they fail in different ways
+ * and at different times:
+ *
+ *   1. STAGING  : the build compiles and installs fine with the Kokoro native
+ *                 library or model missing; the app then dies at cold start,
+ *                 because KokoroLocalTtsEngine's static initialiser calls
+ *                 System.loadLibrary("kokoro_jni") and DaymarkVoicePlugin.load()
+ *                 instantiates the engine. A missing asset is therefore a
+ *                 launch crash, not a build error. verifyKokoroReleaseAssets
+ *                 turns it into a build error.
+ *
+ *   2. PACKAGING: the staged files can be present and still not reach the
+ *                 artifact - wrong ABI directory, an aapt ignore pattern, a
+ *                 jniLibs directory the module does not package, a stale
+ *                 artifact left from an earlier build. verifyKokoroArchiveAssets
+ *                 opens the produced APK/AAB and checks the entries themselves.
+ *
+ * The single source of truth is <moduleDir>/kokoro-assets.sha256, in
+ * sha256sum(1) format with module-relative paths. It is checked in; the
+ * binaries it pins are not (see daymark-voice/.gitignore) and are reproduced by
+ * daymark-voice/tools/stage-kokoro-assets.sh and android/kokoro-poc.
+ *
+ * Design notes
+ * ------------
+ * - No external tools. Digests come from MessageDigest and the archive is read
+ *   with java.util.zip, so the gate behaves identically on macOS, Linux and CI
+ *   and cannot be satisfied by a shadowing `shasum`/`unzip` on PATH.
+ * - Never UP-TO-DATE: the gate must re-read the bytes on disk.
+ * - The pin file is not overridable from the command line or the environment.
+ *   `-PkokoroManifest`, `-PkokoroAssetsDir`, ORG_GRADLE_PROJECT_* and
+ *   -Dorg.gradle.project.* would all let an ambient setting redirect the check,
+ *   so they are a hard configuration error (same policy as
+ *   gradle/sherpa-aar-integrity.gradle).
+ * - `-PkokoroArchiveToVerify=<file>` is the one accepted property: it can only
+ *   ADD an archive to the check (for CI on a downloaded artifact or for
+ *   verifying a historical build); it cannot skip or weaken anything.
+ * - Native libraries are hashed exactly at staging, but an archive entry is
+ *   checked by presence + AArch64 ELF header: release builds strip native
+ *   libraries (release sets ndk.debugSymbolLevel), so the packaged .so is
+ *   expected to differ from the staged one. The two model/voice assets are not
+ *   rewritten by packaging and must match byte for byte in the archive.
+ *
+ * Usage (see daymark-voice/build.gradle):
+ *
+ *   apply from: '../gradle/kokoro-assets-integrity.gradle'
+ */
+
+// Ambient redirection is a configuration error, not something to ignore.
+def forbiddenProperties = ['kokoroManifest', 'kokoroAssetsDir', 'kokoroModuleDir',
+                           'kokoroSkipAssets']
+def offending = forbiddenProperties.findAll { project.hasProperty(it) }
+if (!offending.isEmpty()) {
+    throw new GradleException(
+            "Unsupported Kokoro asset integrity override(s): ${offending.join(', ')}. " +
+            "The gate always reads <moduleDir>/kokoro-assets.sha256 and verifies " +
+            "the files it names; remove these project properties (for example " +
+            "from gradle.properties or ORG_GRADLE_PROJECT_*).")
+}
+
+// The module whose staging directory and manifest are verified. It defaults to
+// the applying project and is only settable programmatically (project.ext) by a
+// harness - never from project properties - so an ambient setting cannot point
+// the gate at a different module. daymark-voice/build.gradle never sets it.
+def moduleDir = project.ext.has('kokoroGateModuleDir')
+        ? project.file(project.ext.kokoroGateModuleDir)
+        : project.projectDir
+def manifestFile = new File(moduleDir, 'kokoro-assets.sha256')
+// Build-output digests (libkokoro_jni.so, libc++_shared.so). Recorded, not
+// enforced byte-for-byte: the same pinned sources and toolchain produce
+// different bytes on a different host, so a digest pin there would fail a
+// correct CI build. Presence + AArch64 ELF is the enforced contract.
+def nativesFile = new File(moduleDir, 'kokoro-natives.sha256')
+def engineSource = new File(moduleDir,
+        'src/main/java/io/github/sami_gor/daymark/tts/KokoroLocalTtsEngine.java')
+
+// Paths relative to the module. jniLibs entries become lib/<abi>/<name> in an
+// APK and base/lib/<abi>/<name> in an AAB; assets become assets/kokoro/<name>
+// and base/assets/kokoro/<name> respectively.
+def STAGING_LIB_PREFIX = 'src/main/jniLibs/'
+def STAGING_ASSET_PREFIX = 'src/main/assets/'
+
+// Names that may legitimately sit next to the gated assets without being
+// gated. OD-3 makes V2.5.0 English-only, so the French/Spanish voices are out
+// of scope; they are reported as optional rather than failing the build.
+def OPTIONAL_ASSET_NAMES = ['ff_siwis.bin', 'em_alex.bin', 'SHA256SUMS'] as Set
+
+def sha256Of = { File file ->
+    def digest = java.security.MessageDigest.getInstance('SHA-256')
+    file.withInputStream { input ->
+        byte[] buffer = new byte[1 << 16]
+        int read
+        while ((read = input.read(buffer)) > 0) {
+            digest.update(buffer, 0, read)
+        }
+    }
+    return digest.digest().collect { String.format('%02x', it & 0xff) }.join()
+}
+
+/*
+ * Parses the manifest. Deliberately strict: an unparsable line is a failure,
+ * not something to skip, and a path may not escape the module directory.
+ */
+def readManifest = { File file ->
+    if (!file.isFile()) {
+        throw new GradleException(
+                "Kokoro asset manifest is missing: ${file}. " +
+                "It is checked into git; restore it before building.")
+    }
+    def entries = []
+    file.eachLine { rawLine, lineNumber ->
+        def line = rawLine.trim()
+        if (line.isEmpty() || line.startsWith('#')) {
+            return
+        }
+        def matcher = line =~ /^([0-9a-f]{64})\s+(\S.*)$/
+        if (!matcher.matches()) {
+            throw new GradleException(
+                    "Malformed Kokoro asset manifest at ${file}:${lineNumber}: " +
+                    "expected '<sha256>  <path>', found: '${rawLine}'.")
+        }
+        def path = matcher.group(2).trim()
+        if (path.startsWith('/') || path.contains('..')) {
+            throw new GradleException(
+                    "Malformed Kokoro asset manifest at ${file}:${lineNumber}: " +
+                    "'${path}' must be a relative path inside ${moduleDir}.")
+        }
+        entries << [path: path, digest: matcher.group(1), line: lineNumber]
+    }
+    if (entries.isEmpty()) {
+        throw new GradleException(
+                "No Kokoro assets are pinned in ${file}. " +
+                "The integrity gate refuses to run without a pin.")
+    }
+    def seen = [] as Set
+    entries.each { entry ->
+        if (!seen.add(entry.path)) {
+            throw new GradleException(
+                    "Duplicate Kokoro asset entry in ${file}:${entry.path}.")
+        }
+    }
+    return entries
+}
+
+// The digests the engine itself enforces at runtime. Staging bytes that the
+// engine would reject (or vice versa) is a silent launch failure, so the two
+// sources must agree.
+def readEnginePins = { File file ->
+    if (!file.isFile()) {
+        throw new GradleException(
+                "Kokoro engine source is missing: ${file}. The gate cross-checks " +
+                "the manifest against the digests the engine enforces at runtime.")
+    }
+    def text = file.getText('UTF-8')
+    def grab = { String regex, String what ->
+        def matcher = text =~ regex
+        if (!matcher.find()) {
+            throw new GradleException(
+                    "Cannot read ${what} from ${file}. The manifest/runtime " +
+                    "digest cross-check would be vacuous, so the gate fails closed.")
+        }
+        return matcher.group(1)
+    }
+    return [
+            modelSha256: grab(/(?s)MODEL_SHA256\s*=\s*"([0-9a-f]{64})"/,
+                    'MODEL_SHA256'),
+            modelBytes : grab(/(?s)MODEL_BYTES\s*=\s*([0-9_]+)L/, 'MODEL_BYTES')
+                    .replace('_', '').toLong(),
+            voiceSha256: grab(/(?s)case\s+NarrationVoicePolicy\.ENGLISH_VOICE:\s*return\s+"([0-9a-f]{64})"/,
+                    'the English voice digest'),
+            voiceBytes : grab(/(?s)VOICE_BYTES\s*=\s*([0-9_]+)L/, 'VOICE_BYTES')
+                    .replace('_', '').toLong(),
+    ]
+}
+
+def isNativeEntry = { String path -> path.startsWith(STAGING_LIB_PREFIX) }
+def isAssetEntry = { String path -> path.startsWith(STAGING_ASSET_PREFIX) }
+
+// Staging path -> archive entry names to accept (APK first, then AAB).
+def archiveNamesFor = { String path ->
+    if (isNativeEntry(path)) {
+        def relative = path.substring(STAGING_LIB_PREFIX.length())
+        // String concatenation, not a GString: GString#equals(String) is false,
+        // so a GString would never match an archive entry name in a Set.
+        return ['lib/' + relative, 'base/lib/' + relative]
+    }
+    if (isAssetEntry(path)) {
+        def relative = path.substring(STAGING_ASSET_PREFIX.length())
+        return ['assets/' + relative, 'base/assets/' + relative]
+    }
+    throw new GradleException(
+            "Kokoro asset manifest entry '${path}' is neither under " +
+            "${STAGING_LIB_PREFIX} nor ${STAGING_ASSET_PREFIX}; the archive gate " +
+            "cannot map it to a packaged location.")
+}
+
+/** Reads the first 20 bytes of a stream; enough for an AArch64 ELF header. */
+def readHeader = { InputStream input ->
+    byte[] header = new byte[20]
+    int read = 0
+    while (read < header.length) {
+        int chunk = input.read(header, read, header.length - read)
+        if (chunk < 0) {
+            break
+        }
+        read += chunk
+    }
+    return read == header.length ? header : null
+}
+
+def isAarch64Elf = { byte[] header ->
+    if (header == null) {
+        return false
+    }
+    boolean magic = (header[0] & 0xff) == 0x7f &&
+            (header[1] & 0xff) == 0x45 &&   // 'E'
+            (header[2] & 0xff) == 0x4c &&   // 'L'
+            (header[3] & 0xff) == 0x46      // 'F'
+    boolean is64Bit = (header[4] & 0xff) == 2
+    boolean littleEndian = (header[5] & 0xff) == 1
+    int machine = (header[18] & 0xff) | ((header[19] & 0xff) << 8)
+    return magic && is64Bit && littleEndian && machine == 0xb7   // EM_AARCH64
+}
+
+def verifyArchives = { List<File> archives, List<Map> manifest, List<String> problems ->
+    archives.each { File archive ->
+        boolean isBundle = archive.name.endsWith('.aab')
+        def zip
+        try {
+            zip = new java.util.zip.ZipFile(archive)
+        } catch (Exception unreadable) {
+            problems << "${archive.name}: cannot be opened as a zip archive (${unreadable.message})."
+            return
+        }
+        try {
+            def names = zip.entries().collect { it.name } as Set
+            manifest.each { entry ->
+                def candidates = archiveNamesFor(entry.path)
+                def name = candidates.find { names.contains(it) }
+                if (name == null) {
+                    problems << "${archive.name}: missing ${candidates.join(' or ')}. " +
+                            "The packaged artifact does not contain the Kokoro file " +
+                            "pinned as ${entry.path}."
+                    return
+                }
+                def zipEntry = zip.getEntry(name)
+                if (zipEntry.size == 0L) {
+                    problems << "${archive.name}: ${name} is empty."
+                    return
+                }
+                if (isAssetEntry(entry.path)) {
+                    def actual = zip.getInputStream(zipEntry).withStream { input ->
+                        def digest = java.security.MessageDigest.getInstance('SHA-256')
+                        byte[] buffer = new byte[1 << 16]
+                        int read
+                        while ((read = input.read(buffer)) > 0) {
+                            digest.update(buffer, 0, read)
+                        }
+                        digest.digest().collect { String.format('%02x', it & 0xff) }.join()
+                    }
+                    if (actual != entry.digest) {
+                        problems << "${archive.name}: ${name} has SHA-256 ${actual}, " +
+                                "expected ${entry.digest} (${entry.path})."
+                    } else {
+                        logger.lifecycle("kokoro archive ok: ${archive.name}:${name} " +
+                                "(${zipEntry.size} bytes, sha256 ${actual})")
+                    }
+                } else if (isNativeEntry(entry.path)) {
+                    def header = zip.getInputStream(zipEntry).withStream { readHeader(it) }
+                    if (!isAarch64Elf(header)) {
+                        problems << "${archive.name}: ${name} is not an AArch64 ELF " +
+                                "shared object (header ${header == null ? 'truncated' : 'unexpected'})."
+                    } else {
+                        // Staged size, to enforce that stripping never grows a library.
+                        def staged = new File(moduleDir, entry.path)
+                        def stagedLength = staged.isFile() ? staged.length() : -1L
+                        if (stagedLength >= 0 && zipEntry.size > stagedLength) {
+                            problems << "${archive.name}: ${name} is ${zipEntry.size} bytes, " +
+                                    "larger than the staged ${stagedLength} bytes; packaging " +
+                                    "must not grow a native library."
+                        }
+                        logger.lifecycle("kokoro archive ok: ${archive.name}:${name} " +
+                                "(${zipEntry.size} bytes, AArch64 ELF" +
+                                (zipEntry.size == stagedLength ? ', unstripped' : ', stripped by packaging') +
+                                ")")
+                    }
+                }
+            }
+            // arm64-only is a release invariant (abiFilters): a second ABI
+            // directory means a partially compatible bundle that Play could
+            // deliver to an unsupported device, or Kokoro silently absent.
+            def otherAbis = names.findAll { it ==~ /(base\/)?lib\/(?!arm64-v8a\/)[^\/]+\/.+\.so/ }
+            if (!otherAbis.isEmpty()) {
+                problems << "${archive.name}: contains native libraries for other ABIs: " +
+                        "${otherAbis.take(5).join(', ')}."
+            }
+            logger.lifecycle("kokoro archive checked: ${archive.name} " +
+                    "(${isBundle ? 'AAB' : 'APK'}, ${archive.length()} bytes)")
+        } finally {
+            zip.close()
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 1. Staging gate.
+// ---------------------------------------------------------------------------
+def verifyKokoroReleaseAssets = tasks.register('verifyKokoroReleaseAssets') {
+    group = 'verification'
+    description = 'Verifies the staged Kokoro model and voice (byte-exact) and native libs (presence + AArch64 ELF).'
+    outputs.upToDateWhen { false }
+    doLast {
+        def manifest = readManifest(manifestFile)
+        def natives = readManifest(nativesFile)
+        def pins = readEnginePins(engineSource)
+        def problems = []
+
+        // Runtime pins must describe the same bytes as the manifest, otherwise
+        // the engine would reject (or accept) different files than the build
+        // shipped.
+        def byPath = manifest.collectEntries { [(it.path): it.digest] }
+        def modelEntry = byPath.get(STAGING_ASSET_PREFIX + 'kokoro/model_quantized.onnx')
+        def voiceEntry = byPath.get(STAGING_ASSET_PREFIX + 'kokoro/bm_fable.bin')
+        if (modelEntry == null) {
+            problems << "kokoro-assets.sha256 does not pin src/main/assets/kokoro/model_quantized.onnx."
+        } else if (modelEntry != pins.modelSha256) {
+            problems << "model digest drift: manifest ${modelEntry} != " +
+                    "KokoroLocalTtsEngine.MODEL_SHA256 ${pins.modelSha256}."
+        }
+        if (voiceEntry == null) {
+            problems << "kokoro-assets.sha256 does not pin src/main/assets/kokoro/bm_fable.bin."
+        } else if (voiceEntry != pins.voiceSha256) {
+            problems << "voice digest drift: manifest ${voiceEntry} != " +
+                    "KokoroLocalTtsEngine voiceSha256(bm_fable) ${pins.voiceSha256}."
+        }
+
+        // Every pinned file must exist and match.
+        manifest.each { entry ->
+            def artifact = new File(moduleDir, entry.path)
+            if (!artifact.isFile()) {
+                problems << "${entry.path}: missing (expected at ${artifact}). " +
+                        "Run daymark-voice/tools/stage-kokoro-assets.sh to stage it."
+                return
+            }
+            if (artifact.length() == 0L) {
+                problems << "${entry.path}: empty file at ${artifact}."
+                return
+            }
+            def actual = sha256Of(artifact)
+            if (actual != entry.digest) {
+                problems << "${entry.path}: SHA-256 mismatch, expected ${entry.digest}, " +
+                        "found ${actual} (${artifact.length()} bytes)."
+                return
+            }
+            if (entry.path.endsWith('model_quantized.onnx') && artifact.length() != pins.modelBytes) {
+                problems << "${entry.path}: ${artifact.length()} bytes, but " +
+                        "KokoroLocalTtsEngine.MODEL_BYTES is ${pins.modelBytes}."
+            }
+            if (entry.path.endsWith('bm_fable.bin') && artifact.length() != pins.voiceBytes) {
+                problems << "${entry.path}: ${artifact.length()} bytes, but " +
+                        "KokoroLocalTtsEngine.VOICE_BYTES is ${pins.voiceBytes}."
+            }
+            logger.lifecycle("kokoro staging ok: ${entry.path} (${entry.digest}, " +
+                    "${artifact.length()} bytes)")
+        }
+
+        // Native libraries: presence, non-empty, and a real AArch64 ELF. The
+        // recorded digest is compared for information only - see kokoro-natives.sha256.
+        natives.each { entry ->
+            def artifact = new File(moduleDir, entry.path)
+            if (!artifact.isFile()) {
+                problems << "${entry.path}: missing (expected at ${artifact}). " +
+                        "Build the Kokoro JNI with android/kokoro-poc/scripts/build-kokoro-android.sh " +
+                        "or stage a prebuilt one with daymark-voice/tools/stage-kokoro-assets.sh."
+                return
+            }
+            if (artifact.length() == 0L) {
+                problems << "${entry.path}: empty file at ${artifact}."
+                return
+            }
+            boolean elf
+            artifact.withInputStream { input ->
+                elf = isAarch64Elf(readHeader(input))
+            }
+            if (!elf) {
+                problems << "${entry.path}: not a little-endian AArch64 ELF shared object " +
+                        "(${artifact.length()} bytes)."
+                return
+            }
+            def actual = sha256Of(artifact)
+            if (actual == entry.digest) {
+                logger.lifecycle("kokoro staging ok: ${entry.path} (AArch64 ELF, " +
+                        "${artifact.length()} bytes, matches the recorded build digest)")
+            } else {
+                logger.lifecycle("kokoro staging ok: ${entry.path} (AArch64 ELF, " +
+                        "${artifact.length()} bytes, sha256 ${actual}; recorded reference " +
+                        "build was ${entry.digest} - recorded, not required)")
+            }
+        }
+
+        // Anything else staged in jniLibs/arm64-v8a would ship unverified.
+        def jniDir = new File(moduleDir, STAGING_LIB_PREFIX + 'arm64-v8a')
+        if (jniDir.isDirectory()) {
+            def pinnedNames = natives.collect { it.path.substring(STAGING_LIB_PREFIX.length()) } as Set
+            jniDir.listFiles()?.findAll { it.isFile() && !it.name.startsWith('._') }
+                    ?.sort { it.name }
+                    ?.each { File extra ->
+                        def relative = STAGING_LIB_PREFIX + 'arm64-v8a/' + extra.name
+                        if (!pinnedNames.contains('arm64-v8a/' + extra.name)) {
+                            logger.warn("kokoro staging: unpinned native library will be " +
+                                    "packaged unverified: ${relative} (${extra.length()} bytes). " +
+                                    "Pin it in kokoro-natives.sha256 or remove it.")
+                        }
+                    }
+        }
+
+        if (!problems.isEmpty()) {
+            throw new GradleException(
+                    "Kokoro assets failed their integrity check:\n  " +
+                    problems.join('\n  ') +
+                    "\nWithout these files DaymarkVoice crashes at cold start " +
+                    "(System.loadLibrary(\"kokoro_jni\")), so the build fails here. " +
+                    "Stage them with: daymark-voice/tools/stage-kokoro-assets.sh " +
+                    "--assets <dir> --libs <dir>. See daymark-voice/KOKORO-ASSETS-PROVENANCE.md.")
+        }
+        logger.lifecycle("Kokoro staging verified: ${manifest.size()} byte-pinned files and " +
+                "${natives.size()} native libraries in ${moduleDir}.")
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 2. Archive gate: the packaged artifact, not the staging directory.
+// ---------------------------------------------------------------------------
+def verifyKokoroArchiveAssets = tasks.register('verifyKokoroArchiveAssets') {
+    group = 'verification'
+    description = 'Verifies that produced APK/AAB artifacts actually contain the Kokoro libs, model and voice.'
+    outputs.upToDateWhen { false }
+    // Packaging must have finished; never demand an archive before it exists.
+    mustRunAfter tasks.matching { it.name.startsWith('assemble') || it.name.startsWith('bundle') }
+    def explicitProperty = 'kokoroArchiveToVerify'
+    doLast {
+        // Assets are checked byte-exact; native libs by presence + ELF (see
+        // kokoro-natives.sha256 for why a .so digest cannot be a condition).
+        def manifest = readManifest(manifestFile) + readManifest(nativesFile)
+        def archives = [] as List<File>
+
+        if (project.hasProperty(explicitProperty)) {
+            def explicit = project.file(project.property(explicitProperty))
+            if (!explicit.isFile()) {
+                throw new GradleException(
+                        "-P${explicitProperty}=${explicit} does not exist or is not a file.")
+            }
+            archives << explicit
+        }
+
+        // Every APK/AAB this build (and :app) produced. Both output layouts are
+        // covered because AGP moved AABs to outputs/bundle in some versions.
+        def projectsToScan = [project]
+        def appProject = rootProject.findProject(':app')
+        if (appProject != null && appProject != project) {
+            projectsToScan << appProject
+        }
+        projectsToScan.each { Project candidate ->
+            def buildDir = candidate.layout.buildDirectory.get().asFile
+            ['outputs/apk', 'outputs/aab', 'outputs/bundle'].each { relative ->
+                def dir = new File(buildDir, relative)
+                if (dir.isDirectory()) {
+                    dir.eachFileRecurse { File file ->
+                        if (file.isFile() && (file.name.endsWith('.apk') || file.name.endsWith('.aab'))
+                                && !file.name.startsWith('._')) {
+                            archives << file
+                        }
+                    }
+                }
+            }
+        }
+
+        if (archives.isEmpty()) {
+            // Fail closed. This task is only attached as a finalizer of a
+            // packaging task, so "no archive" means packaging claimed success
+            // without producing one — the release gate cannot prove the
+            // payload shipped, and a silent pass here is exactly the
+            // false-green this task exists to prevent.
+            throw new GradleException(
+                    "Kokoro archive check found no APK/AAB under " +
+                    "${project.name}${appProject != null ? '/app' : ''} build directories " +
+                    "after a packaging build. Refusing to report success without an " +
+                    "artifact to inspect. See daymark-voice/KOKORO-ASSETS-PROVENANCE.md.")
+        }
+
+        def problems = []
+        verifyArchives(archives.unique(), manifest, problems)
+        if (!problems.isEmpty()) {
+            throw new GradleException(
+                    "Packaged Kokoro assets failed their integrity check:\n  " +
+                    problems.join('\n  ') +
+                    "\nThe staged files are correct but did not reach the artifact; " +
+                    "check abiFilters, aaptOptions.ignoreAssetsPattern, jniLibs layout " +
+                    "and stale outputs. See daymark-voice/KOKORO-ASSETS-PROVENANCE.md.")
+        }
+        logger.lifecycle("Kokoro archive verified: ${archives.unique().size()} artifact(s).")
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 3. Wiring.
+// ---------------------------------------------------------------------------
+// Every path that turns sources into an installable artifact must pass the
+// staging gate first. Debug is included on purpose: a debug build without the
+// native library is not a usable app, it is a launch crash, and failing the
+// build with a staging hint is strictly better than discovering it on a device.
+def isGuardedTask = { String name ->
+    // Deliberately NOT the pre*Build hooks. AGP wires testDebugUnitTest behind
+    // preDebugBuild, so gating that hook would make every JVM unit test demand
+    // the ~93 MB staged payload — including the OD-3 policy test that must run
+    // without it, and the model-independent CI job whose whole premise is that
+    // no model assets exist. Packaging is where the requirement belongs: no
+    // APK/AAB can be produced without the payload, and unit tests are not
+    // artifacts.
+    name == 'assembleRelease' ||
+            name == 'assembleDebug' ||
+            name == 'bundleRelease' ||
+            // bundleDebug is a real AGP task (a debug AAB) and a debug build
+            // without the native library is just as broken, so it is gated too.
+            name == 'bundleDebug' ||
+            name.startsWith('lintVitalRelease')
+    // No `package*` pattern here on purpose. A glob like
+    // `name.startsWith('package') && name.contains('Debug')` also matches
+    // `packageDebugResources`, which AGP puts on the classpath of every
+    // compile and unit-test task, so the ~93 MB payload became a prerequisite
+    // of `testDebugUnitTest`. `assemble*`/`bundle*` transitively depend on the
+    // real `packageDebug`/`packageRelease`, so nothing is left ungated.
+}
+
+// Only real packaging tasks are finalized: finalizing a pre-build hook would
+// demand an archive that has not been produced yet.
+def isPackagingTask = { String name ->
+    name == 'assembleRelease' ||
+            name == 'assembleDebug' ||
+            name == 'bundleRelease' ||
+            name == 'bundleDebug'
+}
+
+tasks.matching { isGuardedTask(it.name) }.configureEach {
+    dependsOn verifyKokoroReleaseAssets
+}
+// The archive finalizer is attached only to the app's packaging tasks, below.
+// Attaching it here as well would run it after the library's own
+// `assembleDebug`/`assembleRelease`, which AGP can schedule inside the app's
+// build graph before :app has produced any APK/AAB - and the check now fails
+// closed when it finds no archive, so that ordering would fail a good build.
+
+// :app is where the APK/AAB is actually produced, so its packaging tasks must
+// depend on the gate directly and not only through the module graph.
+gradle.projectsEvaluated {
+    def rootApp = rootProject.findProject(':app')
+    if (rootApp == null || rootApp == project) {
+        return
+    }
+    rootApp.tasks.matching { isGuardedTask(it.name) }.configureEach {
+        dependsOn verifyKokoroReleaseAssets
+    }
+    rootApp.tasks.matching { isPackagingTask(it.name) }.configureEach {
+        finalizedBy verifyKokoroArchiveAssets
+    }
+}

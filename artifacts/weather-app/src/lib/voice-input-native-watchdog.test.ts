@@ -257,7 +257,7 @@ describe('createParakeetRecognitionController watchdogs', () => {
     events.started[0]?.({ sessionId: 1 });
 
     events.result[0]?.({ sessionId: 1, transcript: 'the weather is clear' });
-    expect(onResult).toHaveBeenCalledWith('the weather is clear');
+    expect(onResult).toHaveBeenCalledWith('the weather is clear', 'en-GB');
     expect(onEnd).toHaveBeenCalledTimes(1);
     expect(controller.isListening()).toBe(false);
 

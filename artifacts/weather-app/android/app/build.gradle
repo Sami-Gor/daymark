@@ -1,5 +1,38 @@
 apply plugin: 'com.android.application'
 
+// ---------------------------------------------------------------------------
+// Canonical release version identity.
+//
+// Single source of truth for BOTH the APK and the AAB, read from
+// android/version.properties. This replaces hardcoded values that drifted from
+// the approved release identity (artifacts declared 2.2.0/code 4 while the
+// approved identity is 2.5.0/code 5; OD-1 raised the code from 4 as the next
+// unused value). The build fails closed if the file is
+// missing or malformed, so an artifact cannot ship without an explicit,
+// reviewable identity. Do not reintroduce literal version values below.
+// ---------------------------------------------------------------------------
+def daymarkVersionProps = new Properties()
+def daymarkVersionFile = rootProject.file('version.properties')
+if (!daymarkVersionFile.exists()) {
+    throw new GradleException("Missing version.properties at ${daymarkVersionFile}. " +
+        "The release version identity must be declared in android/version.properties.")
+}
+daymarkVersionFile.withInputStream { daymarkVersionProps.load(it) }
+
+def daymarkVersionName = daymarkVersionProps.getProperty('VERSION_NAME', '').trim()
+def daymarkVersionCodeRaw = daymarkVersionProps.getProperty('VERSION_CODE', '').trim()
+
+if (!daymarkVersionName) {
+    throw new GradleException("android/app/build.gradle: version.properties must declare a non-empty VERSION_NAME")
+}
+if (!(daymarkVersionCodeRaw ==~ /\d+/)) {
+    throw new GradleException("android/app/build.gradle: VERSION_CODE must be a positive integer, got '${daymarkVersionCodeRaw}'")
+}
+def daymarkVersionCode = daymarkVersionCodeRaw.toInteger()
+if (daymarkVersionCode < 1) {
+    throw new GradleException("android/app/build.gradle: VERSION_CODE must be >= 1, got ${daymarkVersionCode}")
+}
+
 android {
     namespace = "io.github.sami_gor.daymark"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -12,8 +45,8 @@ android {
         applicationId (project.findProperty("daymarkApplicationId") ?: "io.github.sami_gor.daymark")
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 4
-        versionName "2.2.0"
+        versionCode daymarkVersionCode
+        versionName daymarkVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         // The shipped native stack is arm64-only: Kokoro JNI is arm64-only, and
         // the prebuilt sherpa AAR otherwise contributes armeabi-v7a/x86/x86_64

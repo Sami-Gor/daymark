@@ -114,8 +114,11 @@ only:
 
 to `geocoding-api.open-meteo.com`. The UI holds the query/results in component
 state only. No localStorage, IndexedDB, native database, or search-history
-record is written. The query is therefore **In-app search history** for the
-off-device request, not a Daymark-maintained search history.
+record is written for the query. The one related record the app keeps is
+`daymark.place` — the city the user picked, with coordinates rounded to three
+decimals — which exists so a cold start reopens that city; it is not a search
+history and holds no query text. The query is therefore **In-app search
+history** for the off-device request, not a Daymark-maintained search history.
 
 ### Voice pathways
 
@@ -143,6 +146,11 @@ off-device request, not a Daymark-maintained search history.
 ### Local preferences and storage
 
 - Web/PWA and Android WebView: `daymark.locale` in localStorage.
+- Web/PWA and Android WebView: `daymark.place` in localStorage — the city the
+  user chose by search or by voice (name plus coordinates rounded to three
+  decimals, ~110 m). Written only for an explicit user choice, never for the
+  default city and never from a device location fix. Cleared with browser/app
+  storage.
 - Android: private `SharedPreferences` named `daymark.permissions` containing
   the boolean `microphone-requested`, used only to avoid repeating a microphone
   permission prompt.
@@ -178,6 +186,44 @@ new Android bundle must be built from the approved policy source before release;
 no rebuild was performed in this audit. The AAB is debug-signed and cannot
 verify the production signing path.
 
+### V2.5.0 speech and backup reconciliation (phase 1, 2026-12-08)
+
+Added after the audit above, against the 2.5.0 tree and decision OD-3
+(English-only narration; French/Spanish deferred to 2.5.1).
+
+**Voice data flow, restated precisely.**
+
+| Flow | Transmitted off device? | Evidence |
+|---|---|---|
+| Raw microphone audio (Ask Daymark) | No. Captured in memory by `AudioSpeechCaptureDevice`, consumed in-process by sherpa-onnx | Source + `speech-privacy.test.ts` + `network-boundary.test.ts`; **no packet capture** |
+| Recognition transcript | Not as a transcript. Held in memory, normalised, used for intent matching | Same; `speech-privacy.test.ts` forbids network clients and storage in the speech path |
+| Place name spoken in a question | **Yes, as text.** `resolveSpokenPlace()` → `searchPlaces()` → `geocoding-api.open-meteo.com` | `weather-intents.ts`, `spoken-weather.ts`, `weather.ts` |
+| Narration text (English) | No. Synthesised on device by Kokoro; audio played through `AudioTrack` | `KokoroLocalTtsEngine`, `DaymarkVoicePlugin` |
+| Kokoro model/voice assets | No runtime download; packaged in the APK/AAB | `fetch-kokoro-assets.sh`, `verify-narration-package.mjs` |
+| Parakeet model | Downloaded once by **Google Play** as an install-time asset pack, not by Daymark | `app/build.gradle` (`assetPacks = [":parakeet-assets"]`) |
+
+The spoken-place-name row is the one disclosure gap that phase 1 closes: the
+policy already described typed search going to geocoding, but not that a
+*spoken* place name takes the same route. The in-app pages now state it in EN,
+FR and ES, and give the user a choice (ask about the displayed place) that
+avoids the lookup.
+
+**Backup and device transfer.** The manifest declares `allowBackup="false"`
+plus `fullBackupContent` (API 29–30) and `dataExtractionRules` (API 31+), both
+excluding every domain for cloud backup and D2D transfer. Recommended Data
+safety interpretation: the values above do **not** travel to another device via
+Android backup/D2D, so no backup-transfer collection applies. This is a
+declaration on the device, not a Play Console change (see the recommendation
+list in §3.1).
+
+**Narration language status — open defect.** `daymark-voice/build.gradle`
+compiles `MULTILINGUAL_NARRATION = true` for both `debug` and `release`. 2.5.0
+must ship English-only, so the `release` value needs to be `false`. Until then
+the compiled behaviour (fr/es narration available) and the policy text (fr/es
+unavailable) **disagree**. The file is owned by the voice/Android change, not
+this one; see `docs/release/v2.5-offline-multilingual-narration.md` "Release
+status reconciliation".
+
 ## 3. V2 Data Safety decision record
 
 Play’s “collect” definition is transmission of data from the app off-device,
@@ -202,7 +248,7 @@ removes a Daymark-operated recipient.
 | In-app search history — encryption in transit | **Yes for V2 requests** | Geocoding uses HTTPS. | Encryption | High for V2; global answer remains blocked by V1. |
 | Voice or sound recordings — V2-only | **No collected / No shared** | Parakeet is on-device; audio is in memory; no remote recognizer or system/browser speech path is registered. | On-device processing | Source/test evidence; no packet capture. |
 | Microphone permission | **Optional app permission** | `RECORD_AUDIO` only for explicit Ask Daymark. | Collection definition / Android permission | High. |
-| Local preferences | **Not a Data Safety collection** | `daymark.locale` and `daymark.permissions`/`microphone-requested` remain on-device. | Collection definition | High, subject to source tests. |
+| Local preferences | **Not a Data Safety collection** | `daymark.locale`, `daymark.place` (user-chosen city, 3-decimal coordinates) and `daymark.permissions`/`microphone-requested` remain on-device. | Collection definition | High, subject to source tests. |
 | IP address / network metadata | **No Daymark-selected data type; provider-receipt classification unresolved** | Open-Meteo receives source IP/URL metadata; the policy now discloses this. Daymark does not use IP to identify a user or derive location. | Data Safety IP-address FAQ | No Play data type can be justified from Daymark's own use. Because Play treats off-device transmission as collection, the provider-receipt classification still needs Play/legal resolution; do not guess one. |
 | Deletion request mechanism | **No dedicated mechanism** | No accounts or backend user record; no location/search history. Local storage can be cleared; Open-Meteo logs cannot be deleted by Daymark. | Deletion FAQ | Current implementation; policy must not imply provider deletion. |
 | Encryption in transit — global | **Not finalized** | V2 requests are HTTPS, but V1 remains distributed and its speech-provider transport is unknown. | Encryption; version-sum rule | Do not select global Yes until V1 is gone or provider transport is evidenced. |
@@ -233,6 +279,29 @@ geographic coordinates and are deleted after 90 days. Daymark does not control
 those logs. The provider’s own statement that it does not share data with third
 parties does not turn Daymark’s transfer to Open-Meteo into a service-provider
 transfer under Play’s definition. No one contacted Open-Meteo.
+
+### 3.1 Recommendations for the Data safety form (not applied)
+
+**No Play Console access exists for this pass: no credentials were available,
+nothing was opened, and no form field was changed.** Everything below is a
+recommendation for whoever holds Console access. Do not read this section as a
+record of a Console change.
+
+| # | Recommendation | Why | Confidence |
+|---|---|---|---|
+| 1 | Keep **Voice or sound recordings = No collected / No shared** for the V2.5.0 artifact | Audio is captured in memory and recognised in-process; recorded as source + automated-test evidence, no packet capture | Medium-high; consider stating the evidence basis in the form's internal notes |
+| 2 | Do **not** add a new data type for spoken place names | The place name is text sent to the same geocoding endpoint already declared as *In-app search history*; declaring it twice would double-count one flow | High |
+| 3 | Keep *In-app search history* as collected-and-shared, optional, app functionality | Unchanged by the voice work: typed and spoken place names take the same route | High |
+| 4 | Do **not** add a backup/transfer data type | Manifest declares `allowBackup="false"` + all-domain exclusions for cloud backup and D2D (API 29–30 via `fullBackupContent`, 31+ via `dataExtractionRules`) | High on declaration; verify in the built AAB's merged manifest before submission |
+| 5 | Re-check *Encryption in transit* against the version-sum rule, not per-release | V1 remains distributed while V2.5.0 ships; a global "Yes" is still unsupported | High |
+| 6 | Resolve the IP-address/provider-receipt question with Play/legal, not by guessing | Unchanged from the audit above | Unresolved |
+| 7 | If a Data safety answer must describe narration, describe it as on-device processing with no collection | Kokoro synthesis is local; narration text is not transmitted | High |
+| 8 | Do not submit the form until the `MULTILINGUAL_NARRATION` release flag is `false` | Otherwise the shipped artifact offers fr/es narration while the policy says it does not — the form and the policy would both misdescribe the build | Blocking |
+
+Item 8 is the only item in this table that changes a *submission blocker*:
+until the voice module's release build flag is flipped, the compiled behaviour,
+the in-app policy and OD-3 disagree, and the mismatch is in the shipped APK, not
+just in documentation.
 
 ## 4. V1 audit and combined-version declaration
 
@@ -310,7 +379,7 @@ distributed outside internal testing, plus V2. It is not a Console submission.
 | In-app search history | Typed query to Open-Meteo; no Daymark history. | Typed query to Open-Meteo; no Daymark history. | **Collected Yes; Shared Yes (provisional); Optional; App functionality; Not ephemeral.** |
 | Voice or sound recordings | Browser/WebView recognition and system/browser TTS; provider transport remains external. | Parakeet and Kokoro on-device; no system/browser/remote fallback; no transcript/audio persistence found. | **V1: Yes (conservative); V2: No collected; global: Yes while V1 is distributed.** |
 | IP / requested URL metadata | Provider receives transport metadata; no Daymark use for identification/location. | Same. | **Disclosed; no Daymark-selected Play data type; provider-receipt category remains a specific legal/Play classification question.** |
-| Local preferences / models | `daymark.locale`; no V2 permission flag in V1 source. | `daymark.locale`; `daymark.permissions`/`microphone-requested`; bundled models. | **Not a Data Safety collection.** |
+| Local preferences / models | `daymark.locale`; no V2 permission flag in V1 source. | `daymark.locale`; `daymark.place` (city chosen by search or voice, coordinates rounded to 3 decimals); `daymark.permissions`/`microphone-requested`; bundled models. | **Not a Data Safety collection** — device-local preference, never transmitted. |
 | Encryption in transit | Weather/search source uses HTTPS; V1 speech/TTS provider transport is not established. | V2 Open-Meteo requests use HTTPS. | **Yes for Daymark-controlled V2 requests; global Yes is not claimed while V1 speech transport is unverified.** |
 | Deletion | No account/history deletion mechanism; provider logs are outside Daymark control. | Same. | **No dedicated deletion mechanism; local clearing does not delete provider records.** |
 

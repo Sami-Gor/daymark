@@ -12,10 +12,11 @@ import { initialSpeechUiState, reduceSpeechUi } from '@/lib/speech-ui-state';
 /*
  * Android narration hook.
  *
- * The web/PWA demo has no voice features. On Android, English, French and
- * Spanish narration use the bundled Kokoro engine with locale-specific
- * phonemisation and voices. There is intentionally no Android system-TTS or
- * browser fallback.
+ * The web/PWA demo has no voice features. On Android, English narration uses
+ * the bundled Kokoro engine; French and Spanish narration is deferred to
+ * V2.5.1 and reports `french-spanish-unavailable` (localized) instead of
+ * synthesising. There is intentionally no Android system-TTS or browser
+ * fallback.
  *
  * Backgrounding the app cancels narration. Android can deliver several
  * lifecycle signals for one transition (appStateChange + pause, sometimes

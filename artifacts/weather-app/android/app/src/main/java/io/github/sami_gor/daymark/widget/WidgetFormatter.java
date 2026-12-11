@@ -13,6 +13,33 @@ public final class WidgetFormatter {
         STALE
     }
 
+    /**
+     * Age of a saved forecast relative to a redraw. Quantity is unused for
+     * {@link RelativeAge.Unit#MISSING}, {@link RelativeAge.Unit#FUTURE} and
+     * {@link RelativeAge.Unit#NOW}. The widget formats the phrase with
+     * localized string and plural resources at draw time.
+     */
+    public static final class RelativeAge {
+        public enum Unit {
+            MISSING,
+            FUTURE,
+            NOW,
+            MINUTES,
+            HOURS
+        }
+
+        public final Unit unit;
+        public final int quantity;
+
+        public RelativeAge(Unit unit, int quantity) {
+            this.unit = unit;
+            this.quantity = quantity;
+        }
+    }
+
+    private static final long MINUTE_MS = 60L * 1000L;
+    private static final long HOUR_MS = 60L * MINUTE_MS;
+
     private WidgetFormatter() {
     }
 
@@ -20,10 +47,51 @@ public final class WidgetFormatter {
         if (fetchedAt <= 0L) {
             return Freshness.MISSING;
         }
+        // A future timestamp is not stale. Compare only after this guard so
+        // the subtraction cannot overflow when fetchedAt is far ahead of now.
+        if (now < fetchedAt) {
+            return Freshness.FRESH;
+        }
         if (now - fetchedAt > STALE_AFTER_MS) {
             return Freshness.STALE;
         }
         return Freshness.FRESH;
+    }
+
+    /**
+     * Relative age of {@code fetchedAt} at {@code now}. Missing and invalid
+     * timestamps ({@code <= 0}) stay missing. Future timestamps stay at
+     * quantity 0 so a clock skew cannot format a negative age.
+     */
+    public static RelativeAge relativeAge(long fetchedAt, long now) {
+        if (fetchedAt <= 0L) {
+            return new RelativeAge(RelativeAge.Unit.MISSING, 0);
+        }
+        if (now < fetchedAt) {
+            return new RelativeAge(RelativeAge.Unit.FUTURE, 0);
+        }
+        long elapsed = now - fetchedAt;
+        if (elapsed < MINUTE_MS) {
+            return new RelativeAge(RelativeAge.Unit.NOW, 0);
+        }
+        if (elapsed < HOUR_MS) {
+            return new RelativeAge(RelativeAge.Unit.MINUTES, (int) (elapsed / MINUTE_MS));
+        }
+        long hours = elapsed / HOUR_MS;
+        int shown = hours > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) hours;
+        return new RelativeAge(RelativeAge.Unit.HOURS, shown);
+    }
+
+    /**
+     * First instant at which the saved forecast becomes stale. The one
+     * millisecond offset makes the scheduled redraw land after the boundary,
+     * matching freshness()'s strictly-greater-than rule.
+     */
+    public static long refreshAt(long fetchedAt) {
+        if (fetchedAt <= 0L) {
+            return 0L;
+        }
+        return fetchedAt + STALE_AFTER_MS + 1L;
     }
 
     public static String clockTime(long fetchedAt) {
@@ -40,6 +108,57 @@ public final class WidgetFormatter {
         }
         double value = isFahrenheit(unit) ? celsius * 9d / 5d + 32d : celsius;
         return Math.round(value) + "°";
+    }
+
+    public static String temperatureWithUnit(Double celsius, String unit, java.util.Locale locale) {
+        if (celsius == null || !Double.isFinite(celsius)) return "—";
+        double value = isFahrenheit(unit) ? celsius * 9d / 5d + 32d : celsius;
+        long rounded = Math.round(value);
+        String letter = isFahrenheit(unit) ? "F" : "C";
+        if (locale != null && "fr".equalsIgnoreCase(locale.getLanguage())) {
+            return rounded + "\u202F°" + letter;
+        }
+        return rounded + "°" + letter;
+    }
+
+    public static String uvGlance(Double value, java.util.Locale locale) {
+        if (value == null || !Double.isFinite(value)) return "—";
+        double nearest = Math.rint(value);
+        java.util.Locale use = locale == null ? java.util.Locale.getDefault() : locale;
+        if (Math.abs(value - nearest) < 1e-6d) return String.format(use, "%.0f", nearest);
+        return String.format(use, "%.1f", value);
+    }
+
+    public static String aqiIndex(Double value) {
+        if (value == null || !Double.isFinite(value)) return "—";
+        return Integer.toString((int) Math.round(value));
+    }
+
+    public static String placeLabel(String city, String country, String countryCode) {
+        String name = city == null ? "" : city.trim();
+        if (name.isEmpty()) return "";
+        if (isUnitedKingdom(country, countryCode)) {
+            if (name.endsWith(", UK") || name.endsWith(",UK")) return name;
+            return name + ", UK";
+        }
+        String region = country == null ? "" : country.trim();
+        if (region.isEmpty() || name.toLowerCase(java.util.Locale.ROOT).contains(region.toLowerCase(java.util.Locale.ROOT))) {
+            return name;
+        }
+        return name + ", " + region;
+    }
+
+    private static boolean isUnitedKingdom(String country, String countryCode) {
+        if (countryCode != null) {
+            String code = countryCode.trim();
+            if ("GB".equalsIgnoreCase(code) || "UK".equalsIgnoreCase(code)) return true;
+        }
+        if (country == null) return false;
+        String value = country.trim();
+        return "United Kingdom".equalsIgnoreCase(value)
+                || "UK".equalsIgnoreCase(value)
+                || "Great Britain".equalsIgnoreCase(value)
+                || "Britain".equalsIgnoreCase(value);
     }
 
     public static String wind(Double speedKmh, Double directionDegrees, String unit) {

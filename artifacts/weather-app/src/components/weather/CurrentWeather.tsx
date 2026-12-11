@@ -13,7 +13,7 @@ import { AskDaymark } from '@/components/weather/AskDaymark';
 import { DayCueHero } from '@/components/weather/DayCueHero';
 import { LocationSearch } from '@/components/weather/LocationSearch';
 
-export function CurrentWeather({ place, weather, unit, dayCue, updatedLabel, isLocating, onFindMe, onSelectPlace }: {
+export function CurrentWeather({ place, weather, unit, dayCue, updatedLabel, isLocating, onFindMe, onSelectPlace, onSpokenPlace }: {
   place: Place;
   weather: WeatherPayload;
   unit: Unit;
@@ -22,6 +22,8 @@ export function CurrentWeather({ place, weather, unit, dayCue, updatedLabel, isL
   isLocating: boolean;
   onFindMe: () => void;
   onSelectPlace: (place: Place) => void;
+  /** A place named by voice, already carrying its forecast. */
+  onSpokenPlace: (place: Place, weather: WeatherPayload) => void;
 }) {
   const { locale, t } = useLocale();
   const isAndroidNative = Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
@@ -93,6 +95,7 @@ export function CurrentWeather({ place, weather, unit, dayCue, updatedLabel, isL
             narrationActive={speech.isActive}
             speak={speech.speak}
             stopSpeech={stopSpeech}
+            onSpokenPlace={onSpokenPlace}
           />
         )}
       </div>

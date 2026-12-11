@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Daymark backup exclusions — LEGACY / PRE-API-31 FORMAT.
+
+  This file backs android:fullBackupContent and is therefore consulted only on
+  devices running Android 6.0 (API 23) through Android 11 (API 30).
+  Daymark's minSdkVersion is 29, so the live range for this file is API 29-30.
+
+  On Android 12 (API 31) and higher, android:fullBackupContent is IGNORED and
+  the framework reads android:dataExtractionRules (res/xml/data_extraction_rules.xml)
+  instead. Both files must therefore exist and must stay in sync; editing one
+  without the other silently re-opens backup on the other half of the fleet.
+
+  The app already declares android:allowBackup="false"; these rules are
+  defence in depth so that backup stays empty if that attribute is ever
+  changed, and so the Android 12+ lint warning about the deprecated attribute
+  is resolved. Every domain is excluded, which is the only way to express
+  "back up nothing": a domain with no rule is backed up in full.
+-->
+<full-backup-content>
+    <exclude domain="root" path="." />
+    <exclude domain="file" path="." />
+    <exclude domain="database" path="." />
+    <exclude domain="sharedpref" path="." />
+    <exclude domain="external" path="." />
+    <exclude domain="device_root" path="." />
+    <exclude domain="device_file" path="." />
+    <exclude domain="device_database" path="." />
+    <exclude domain="device_sharedpref" path="." />
+</full-backup-content>

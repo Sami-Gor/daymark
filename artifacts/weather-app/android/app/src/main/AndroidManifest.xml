@@ -1,10 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!--
+         Package-visibility (API 30+) queries.
+
+         android.speech.RecognitionService was removed: the app never calls
+         SpeechRecognizer / isRecognitionAvailable() and never binds a speech
+         recogniser service. Ask Daymark runs the bundled Parakeet model through
+         sherpa-onnx in-process (ParakeetSpeechRecognitionPlugin), and the WebView
+         exposes no Web Speech API. The declaration was left over from the
+         retired system-recognition path.
+
+         android.intent.action.TTS_SERVICE is retained, not because a system TTS
+         engine is reachable today (SystemSpeechPlugin is not registered in
+         MainActivity; see docs/release/android-production-readiness.md §7), but
+         because SystemSpeechPlugin.java is still compiled into the voice module
+         and constructs a platform TextToSpeech. Removing the query would leave a
+         latent trap if that class is ever re-registered. Removal is deferred to
+         the daymark-voice owner together with the class itself.
+    -->
     <queries>
-        <intent>
-            <action android:name="android.speech.RecognitionService" />
-        </intent>
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
@@ -12,6 +27,8 @@
 
     <application
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -60,6 +77,7 @@
             android:label="@string/widget_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="io.github.sami_gor.daymark.widget.ACTION_REFRESH" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"

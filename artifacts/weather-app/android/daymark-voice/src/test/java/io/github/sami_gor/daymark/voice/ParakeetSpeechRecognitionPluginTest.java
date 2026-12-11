@@ -635,6 +635,66 @@ public class ParakeetSpeechRecognitionPluginTest {
     }
 
     // ------------------------------------------------------------------
+    // Recognition locale (F1): the selected locale reaches the session and
+    // comes back on the result; a wrong-script decode is not delivered.
+    // ------------------------------------------------------------------
+
+    private void runLocaleSession(int sessionId, String locale, String transcript) {
+        plugin.clock = new SteadyClock(20L);
+        final FakeDecoder decoder = new FakeDecoder();
+        decoder.transcript = transcript;
+        plugin.installRecognizer(decoder);
+        final FakeCaptureDevice device = new FakeCaptureDevice();
+        device.script = new int[] { 4000, 4000, 4000 };
+        plugin.captureDeviceSupplier = () -> device;
+        assertNotNull(plugin.beginSession(sessionId, locale, new RecordingStart()));
+        assertTrue("the session must reach a terminal outcome",
+                awaitWithin(5_000, () -> terminalCount(sessionId) == 1));
+    }
+
+    @Test
+    public void theResultCarriesTheSessionRecognitionLocale() {
+        runLocaleSession(41, "fr-FR", "Va-t-il pleuvoir demain ?");
+        assertEquals(Collections.singletonList("result"), sessionEvents(41).stream()
+                .filter(RecordedEvent::isTerminal).map(RecordedEvent::name).collect(Collectors.toList()));
+        assertEquals("fr-FR", plugin.resultLocales.get(41));
+    }
+
+    @Test
+    public void spanishAccentedTranscriptIsDeliveredForEsEs() {
+        runLocaleSession(42, "es-ES", "¿Hará calor mañana por la mañana?");
+        assertEquals("es-ES", plugin.resultLocales.get(42));
+        assertEquals("¿Hará calor mañana por la mañana?", sessionEvents(42).stream()
+                .filter(event -> "result".equals(event.name())).findFirst().orElseThrow().transcript());
+    }
+
+    @Test
+    public void aWrongScriptDecodeEndsWithLanguageMismatchNotAResult() {
+        runLocaleSession(43, "fr-FR", "Будет ли завтра дождь?");
+        assertEquals(Collections.singletonList("error:language-mismatch"), terminalSummaries(43));
+        assertNull("no transcript may be delivered for a wrong-script decode",
+                plugin.resultLocales.get(43));
+    }
+
+    @Test
+    public void theLegacySeamDefaultsToEnGb() {
+        plugin.clock = new SteadyClock(20L);
+        final FakeCaptureDevice device = new FakeCaptureDevice();
+        device.script = new int[] { 4000, 4000, 4000 };
+        plugin.captureDeviceSupplier = () -> device;
+        assertNotNull(plugin.beginSession(44, new RecordingStart()));
+        assertTrue(awaitWithin(5_000, () -> terminalCount(44) == 1));
+        assertEquals("en-GB", plugin.resultLocales.get(44));
+    }
+
+    @Test
+    public void theResultPayloadIncludesLang() {
+        com.getcapacitor.JSObject event = ParakeetSpeechRecognitionPlugin.buildResultEvent(5, "hace calor", "es-ES");
+        assertEquals("es-ES", event.getString("lang"));
+        assertEquals("hace calor", event.getString("transcript"));
+    }
+
+    // ------------------------------------------------------------------
     // Harness.
     // ------------------------------------------------------------------
 
@@ -655,8 +715,12 @@ public class ParakeetSpeechRecognitionPluginTest {
             events.add(RecordedEvent.captureEnd(sessionId, capturedMs));
         }
 
+        /** The additive result `lang` per session id. */
+        final java.util.Map<Integer, String> resultLocales = new java.util.concurrent.ConcurrentHashMap<>();
+
         @Override
-        void notifyResult(int sessionId, String transcript) {
+        void notifyResult(int sessionId, String transcript, String locale) {
+            resultLocales.put(sessionId, String.valueOf(locale));
             events.add(RecordedEvent.result(sessionId, transcript));
         }
 
@@ -764,6 +828,7 @@ public class ParakeetSpeechRecognitionPluginTest {
         final AtomicInteger effectiveReleases = new AtomicInteger();
         final List<String> order = new java.util.concurrent.CopyOnWriteArrayList<>();
         volatile Runnable duringDecode;
+        volatile String transcript = "blocked-out transcript";
 
         private final AtomicBoolean released = new AtomicBoolean(false);
 
@@ -774,7 +839,7 @@ public class ParakeetSpeechRecognitionPluginTest {
                 duringDecode.run();
             }
             order.add("decode:return");
-            return DecodeOutcome.decoded("blocked-out transcript");
+            return DecodeOutcome.decoded(transcript);
         }
 
         @Override

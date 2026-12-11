@@ -1,8 +1,23 @@
-Daymark multilingual narration voices — production
+Daymark multilingual narration voices — V2.5
 
 This file is packaged in production builds together with THIRD-PARTY-NOTICES.md
-and Apache-2.0.txt. French (ff_siwis) and Spanish (em_alex) narration are
-production-supported offline features.
+and Apache-2.0.txt.
+
+Redistribution status in 2.5.0: only the English voice (bm_fable) is
+redistributed in the app package. fetch-kokoro-assets.sh stages the model and
+bm_fable.bin by default (KOKORO_VOICES can add ff_siwis and em_alex for the
+2.5.1 multilingual work), and verify-narration-package.mjs requires the model
+and the English voice while treating the French and Spanish voices as
+optional-but-pinned. The ff_siwis and em_alex licences are recorded below for
+the build that does package them; 2.5.0 does not, so no attribution for those
+two files is owed by the 2.5.0 package itself.
+
+Presentation status in 2.5.0: the narration control offers English only. The
+build flag daymark-voice/build.gradle MULTILINGUAL_NARRATION is false for both
+debug and release, and src/lib/speech-engine.ts returns the localized
+deferral for any locale other than English. French and Spanish narration is
+planned to ship in 2.5.1. This notice records the licences either way; it makes
+no claim about which languages a given build speaks.
 
 ff_siwis (French)
 -----------------
@@ -42,6 +57,7 @@ The owner has confirmed that the required Spanish voice licensing and redistribu
 clearance is complete (2026-11-06). The earlier provisional/release-blocker
 status is closed. Daymark does not claim speaker endorsement or identity.
 
-This notice and the em_alex voice are included in the V2.5 production release.
+This notice is packaged in 2.5.0 to record the licence terms of the multilingual
+voices; the em_alex voice itself is not in the 2.5.0 package.
 See docs/release/v2.5-offline-multilingual-narration.md and
 THIRD-PARTY-NOTICES.md for the full attribution and licence record.

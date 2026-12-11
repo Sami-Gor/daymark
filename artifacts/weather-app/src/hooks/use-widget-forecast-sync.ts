@@ -21,6 +21,7 @@ export function useWidgetForecastSync(
 ): void {
   const [savedAt, setSavedAt] = useState<number | null>(null);
 
+  // Successful load time only. Locale, unit, and place-label changes reuse it.
   useEffect(() => {
     if (weather) setSavedAt(Date.now());
   }, [weather]);
@@ -30,11 +31,13 @@ export function useWidgetForecastSync(
     return buildWidgetSnapshot({
       weather,
       placeName: place.name,
+      country: place.country,
+      countryCode: place.countryCode,
       unit,
       locale,
       fetchedAt: savedAt,
     });
-  }, [weather, place.name, unit, locale, savedAt]);
+  }, [weather, place.name, place.country, place.countryCode, unit, locale, savedAt]);
 
   useEffect(() => {
     if (snapshot) syncWidgetSnapshot(snapshot);

@@ -22,8 +22,8 @@ import io.github.sami_gor.daymark.voice.BuildConfig;
  * Kokoro (pguso/kokoro) implementation of {@link LocalTtsEngine}.
  *
  * <p>This is the genuine Kokoro engine, not Piper. The 92 MB quantized Kokoro
- * model and the English, French and Latin American Spanish voice packs ship as
- * APK assets; on first initialization they are copied into the app's files
+ * model and, from V2.5.1, the English, French and Latin American Spanish voice
+ * packs ship as APK assets (V2.5.0 packages the English voice only); on first initialization they are copied into the app's files
  * directory because Kokoro loads them from paths. Synthesis runs through a
  * minimal Rust JNI bridge (libkokoro_jni.so) with ONNX Runtime statically
  * linked; nothing is downloaded at runtime.
@@ -33,9 +33,11 @@ import io.github.sami_gor.daymark.voice.BuildConfig;
  * data is compiled into libkokoro_jni.so. No eSpeak source or data ships.
  * French and Spanish use the MIT-licensed piper-plus-g2p 0.5.3 phonemiser and
  * the ff_siwis/em_alex Kokoro voice packs; the engine is Kokoro, not Piper.
- * Both release and debug builds compile {@code MULTILINGUAL_NARRATION = true}
- * and materialise all three voices; {@code false} remains an English-only
- * rollback configuration.
+ * V2.5.0 compiles {@code MULTILINGUAL_NARRATION = false} in both release and
+ * debug, so only the English {@code bm_fable} voice is materialised and French
+ * or Spanish narration is rejected before synthesis with an "Unsupported
+ * narration language" error. V2.5.1 flips the flag to {@code true} and
+ * materialises all three voices.
  */
 public final class KokoroLocalTtsEngine implements LocalTtsEngine {
 
@@ -55,9 +57,14 @@ public final class KokoroLocalTtsEngine implements LocalTtsEngine {
             "fbae9257e1e05ffc727e951ef9b9c98418e6d79f1c9b6b13bd59f5c9028a1478";
     private static final long VOICE_BYTES = 522_240L;
 
-    static {
-        System.loadLibrary("kokoro_jni");
-    }
+    /**
+     * Process-wide result of the first voice-triggered load. The library is not
+     * loaded from a static initialiser: a missing libkokoro_jni.so must not take
+     * down app startup. Null failure and false loaded means voice has not been
+     * requested yet.
+     */
+    private static boolean kokoroLibraryLoaded;
+    private static String kokoroLibraryFailure;
 
     private final Context appContext;
     private final HandlerThread workerThread;
@@ -104,6 +111,36 @@ public final class KokoroLocalTtsEngine implements LocalTtsEngine {
         this.main = new Handler(Looper.getMainLooper());
     }
 
+    /**
+     * Loads {@code libkokoro_jni.so} on the first voice initialization.
+     *
+     * @return null when the library is ready; otherwise a stable reason and
+     *         voice stays unavailable. A missing library does not throw.
+     */
+    static synchronized String ensureKokoroLibrary() {
+        if (kokoroLibraryLoaded) {
+            return null;
+        }
+        if (kokoroLibraryFailure != null) {
+            return kokoroLibraryFailure;
+        }
+        try {
+            System.loadLibrary("kokoro_jni");
+            kokoroLibraryLoaded = true;
+            return null;
+        } catch (UnsatisfiedLinkError | SecurityException failure) {
+            kokoroLibraryFailure = "kokoro_jni unavailable";
+            return kokoroLibraryFailure;
+        } catch (Throwable failure) {
+            kokoroLibraryFailure = "kokoro_jni unavailable";
+            return kokoroLibraryFailure;
+        }
+    }
+
+    static synchronized boolean isKokoroLibraryLoaded() {
+        return kokoroLibraryLoaded;
+    }
+
     @Override
     public void initialize(final Listener newListener) {
         this.listener = newListener;
@@ -112,6 +149,13 @@ public final class KokoroLocalTtsEngine implements LocalTtsEngine {
             @Override
             public void run() {
                 try {
+                    String loadFailure = ensureKokoroLibrary();
+                    if (loadFailure != null) {
+                        Log.e(TAG, "initialize: " + loadFailure);
+                        notifyError("Initialization failed: " + loadFailure);
+                        setState(State.ERROR);
+                        return;
+                    }
                     File legacyVoice = new File(new File(appContext.getFilesDir(), "kokoro"), LEGACY_VOICE_FILE);
                     if (legacyVoice.exists() && legacyVoice.delete()) {
                         Log.i(TAG, "initialize: removed legacy " + LEGACY_VOICE_FILE);
@@ -230,6 +274,9 @@ public final class KokoroLocalTtsEngine implements LocalTtsEngine {
         worker.post(new Runnable() {
             @Override
             public void run() {
+                if (!isKokoroLibraryLoaded()) {
+                    return;
+                }
                 try {
                     nativeRelease();
                 } catch (Throwable failure) {

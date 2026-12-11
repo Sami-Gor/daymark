@@ -2,9 +2,14 @@ import { expect, test } from '../support/fixtures';
 import { PRIVACY_EXPECTATIONS, PRIVACY_POLICIES } from '../support/test-data';
 
 /*
- * Privacy: what the app persists (language, and the temperature unit only after
- * the user chooses one) and the public policy pages, which are permanent
- * per-language URLs with confirmed copy.
+ * Privacy: what the app persists (language, the temperature unit only after the
+ * user chooses one, and the city the user picked on purpose) and the public
+ * policy pages, which are permanent per-language URLs with confirmed copy.
+ *
+ * `daymark.place` is the one location-related record the app is allowed to
+ * keep: the city name plus coordinates rounded to three decimals, written only
+ * when the user selects a search result or names a city by voice. Every other
+ * location, search, weather and alert value must still be absent.
  */
 
 test.describe('privacy-safe persisted storage', () => {
@@ -26,7 +31,7 @@ test.describe('privacy-safe persisted storage', () => {
     expect(state.cookie).toBe('');
   });
 
-  test('does not persist location, search, weather or alert state', async ({ api, dashboard, page, search }) => {
+  test('persists only the city the user chose, and no other location state', async ({ api, dashboard, page, search }) => {
     await api.locations();
     await dashboard.open();
     await expect(dashboard.currentTemperature).toBeVisible();
@@ -37,19 +42,51 @@ test.describe('privacy-safe persisted storage', () => {
     await dashboard.expectCity('Paris');
     await dashboard.expectVoiceControlsHidden();
 
-    // Language was never changed, so no localStorage entries at all are valid.
+    // Language was never changed, so `daymark.place` is the only valid entry.
     const state = await page.evaluate(() => ({
       keys: Object.keys(window.localStorage),
+      place: window.localStorage.getItem('daymark.place'),
       dump: JSON.stringify(window.localStorage),
       sessionKeys: Object.keys(window.sessionStorage),
       cookie: document.cookie,
     }));
-    expect(state.keys).toEqual([]);
+    expect(state.keys).toEqual(['daymark.place']);
     expect(state.sessionKeys).toEqual([]);
     expect(state.cookie).toBe('');
-    for (const forbidden of ['Paris', '48.85', 'latitude', 'longitude', 'rain later', 'transcript', 'weather']) {
+
+    const stored = JSON.parse(state.place ?? '{}');
+    expect(stored.name).toBe('Paris');
+    // Three decimals only: the raw geocoder value must never be kept.
+    for (const coordinate of [stored.latitude, stored.longitude]) {
+      expect(typeof coordinate).toBe('number');
+      expect(String(Math.abs(coordinate))).toMatch(/^\d+(\.\d{1,3})?$/);
+    }
+    // Nothing about the weather, the search text or any alert is persisted.
+    for (const forbidden of ['rain later', 'transcript', 'weather', 'humidity', 'temperatureC', 'hourly']) {
       expect(state.dump).not.toContain(forbidden);
     }
+  });
+
+  test('clearing the saved place removes the record and keeps the unit', async ({ dashboard, page }) => {
+    await dashboard.open();
+    await expect(dashboard.currentTemperature).toBeVisible();
+
+    // Any other approved preference must survive clearing the place.
+    await page.evaluate(() => window.localStorage.setItem('daymark.unit', 'F'));
+    await page.evaluate(() => {
+      window.localStorage.setItem(
+        'daymark.place',
+        JSON.stringify({ name: 'Paris', latitude: 48.853, longitude: 2.349 }),
+      );
+    });
+    expect(await page.evaluate(() => Object.keys(window.localStorage).sort())).toEqual([
+      'daymark.place',
+      'daymark.unit',
+    ]);
+
+    await page.evaluate(() => window.localStorage.removeItem('daymark.place'));
+    expect(await page.evaluate(() => Object.keys(window.localStorage).sort())).toEqual(['daymark.unit']);
+    expect(await page.evaluate(() => window.localStorage.getItem('daymark.place'))).toBeNull();
   });
 });
 

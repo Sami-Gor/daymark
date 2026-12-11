@@ -171,6 +171,12 @@ jobs:
         run: |
           ruby -e 'require "yaml"; Dir[".github/workflows/*.yml"].sort.each { |f| Psych.parse_file(f); puts "yaml ok: " + f }'
 
+      # A `run:` block is opaque to the YAML parser: a broken shell or python
+      # snippet is only discovered when the job runs. Check it here, on every
+      # PR, instead of on the release candidate it was meant to verify.
+      - name: Validate embedded shell and python in workflows
+        run: python3 scripts/ci/check_workflow_embeds.py
+
   model:
     name: model-dependent
     needs: classify
@@ -215,6 +221,43 @@ jobs:
 
       - name: Fetch Parakeet model assets
         run: android/kokoro-poc/scripts/fetch-parakeet-assets.sh
+
+      # The Kokoro gate below is not a model-file check only: it also refuses a
+      # build whose arm64 native libraries are absent, because such an APK
+      # installs and then crashes at cold start. The staged runtime therefore has
+      # to be reproduced here, exactly as android-ci.yml does, before any
+      # packaging task runs. Previously this job went straight to Gradle and
+      # failed at :daymark-voice:verifyKokoroReleaseAssets with a staged-assets
+      # error whenever the classifier marked the change as model-requiring.
+      - name: Fetch Kokoro model and voices
+        run: android/kokoro-poc/scripts/fetch-kokoro-assets.sh
+
+      - name: Install Rust 1.98.1 for aarch64-linux-android
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.98.1 --profile minimal --target aarch64-linux-android
+          rustup override set 1.98.1
+          rustc -V
+
+      - name: Install Android NDK 29.0.14206865
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          ndk_dir="$sdk/ndk/29.0.14206865"
+          # No `yes |`: sdkmanager closes stdin when it finishes, `yes` dies of
+          # SIGPIPE and `pipefail` turns a successful install into a red step.
+          if [ ! -d "$ndk_dir" ]; then
+            "$sdk/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.14206865"
+          fi
+          test -f "$ndk_dir/source.properties"
+          echo "ANDROID_NDK_HOME=$ndk_dir" >> "$GITHUB_ENV"
+
+      - name: Build Kokoro JNI from source
+        run: android/kokoro-poc/scripts/build-kokoro-android.sh
+
+      - name: Stage Kokoro assets and verify them before packaging
+        working-directory: artifacts/weather-app/android
+        run: ./gradlew --no-daemon :daymark-voice:verifyKokoroReleaseAssets
 
       - name: Android model packaging
         working-directory: artifacts/weather-app/android

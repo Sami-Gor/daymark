@@ -170,12 +170,22 @@
 }
 
 .weather-app {
-  min-height: 100dvh;
+  /* `dvh` is Chrome 108+; the stock Android WebView floor is Chrome 74/91, so
+     keep a viewport-unit fallback in a separate rule — a duplicate
+     declaration would be collapsed away by the CSS minifier. */
+  min-height: 100vh;
   overflow: hidden;
   background:
     radial-gradient(circle at 83% 7%, hsl(48 94% 67% / .14), transparent 24rem),
     radial-gradient(circle at 0% 74%, hsl(199 65% 43% / .08), transparent 28rem),
     hsl(var(--background));
+}
+/* Progressive enhancement for viewport units added in Chrome 108: `dvh`
+   tracks the mobile URL bar. Older WebViews keep the `100vh` rule above. */
+@supports (min-height: 100dvh) {
+  .weather-app {
+    min-height: 100dvh;
+  }
 }
 .weather-app::before {
   content: '';
@@ -643,3 +653,31 @@
 @media (min-width: 900px) {
   .sun-arc { margin-left: 40px; margin-right: 40px; }
 }
+.widget-add-button { border: 0; background: transparent; color: inherit; font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; padding: 6px 4px; }
+.widget-intro-layer { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: 20px; background: hsl(var(--background) / .72); }
+.widget-intro-card { width: min(440px, 100%); display: grid; gap: 14px; padding: 20px; border-radius: 20px; background: hsl(var(--card)); color: hsl(var(--card-foreground)); }
+.widget-intro-card h2, .widget-intro-card p { margin: 0; }
+.widget-intro-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.widget-intro-primary, .widget-intro-secondary { border-radius: 999px; padding: 10px 16px; font: inherit; cursor: pointer; }
+.widget-intro-primary { border: 0; background: #0b3a4a; color: white; }
+.widget-intro-primary:disabled { opacity: .5; }
+.widget-intro-secondary { border: 1px solid currentColor; background: transparent; color: inherit; }
+.wglance { background: #082034; color: white; border-radius: 28px; padding: 16px; display: grid; gap: 10px; }
+.wglance-head, .wglance-fresh, .wglance-place, .wglance-metrics div, .wglance-hours { display: flex; align-items: center; gap: 8px; }
+.wglance-head { justify-content: space-between; }
+.wglance-dot { width: 6px; height: 6px; border-radius: 50%; background: #00d820; }
+.wglance-chip { background: #33ffffff; border-radius: 999px; padding: 2px 8px; font-size: 12px; }
+.wglance-body { display: grid; grid-template-columns: 58fr 42fr; gap: 8px; }
+.wglance-hero { display: grid; align-content: center; gap: 6px; }
+.wglance-temp { font-size: 40px; font-weight: 700; line-height: 1; }
+.wglance-metrics { border-left: 1px solid #40ffffff; padding-left: 10px; display: grid; align-content: space-between; min-height: 168px; font-size: 14px; }
+.wglance-pill { border-radius: 999px; padding: 1px 8px; color: white; font-style: normal; font-size: 12px; }
+.wglance-pill.air-good { background: #2d8563; }
+.wglance-pill.air-moderate { background: #8f7227; }
+.wglance-pill.air-sensitive { background: #b75d31; }
+.wglance-pill.air-unhealthy { background: #d2453d; }
+.wglance-pill.air-very-unhealthy { background: #8e4fd9; }
+.wglance-pill.air-hazardous { background: #7a1f1f; }
+.wglance-hours { justify-content: space-between; border-top: 1px solid #40ffffff; padding-top: 8px; }
+.wglance-hours div { display: grid; justify-items: center; gap: 2px; font-size: 12px; }
+.wglance-hours strong { font-size: 14px; }

@@ -40,7 +40,7 @@ Daymark is a client-side app on the web and in the Android WebView, with no Daym
 - **Dew point & comfort** — alongside humidity, because dew point is what your skin actually feels
 - **Location search** — switch to any city or town using Open-Meteo geocoding, with region/country disambiguation
 - **Severe weather risk** — forecast-derived wind, rain, snow, thunderstorm, heat and cold risks, clearly labelled as *not* official warnings
-- **Voice (Android only)** — the web/PWA demo has no Ask Daymark or Hear today controls and does not use browser speech APIs. On Android, English *Hear today* uses the bundled local Kokoro voice, and *Ask Daymark* uses the bundled Parakeet TDT 0.6B v3 model through sherpa-onnx on the device. French and Spanish narration is not available in V2 (planned for a future version); no Android system-TTS or network fallback is used.
+- **Voice (Android only)** — the web/PWA demo has no Ask Daymark or Hear today controls and does not use browser speech APIs. On Android, English *Hear today* uses the bundled local Kokoro voice, and *Ask Daymark* uses the bundled Parakeet TDT 0.6B v3 model through sherpa-onnx on the device. Narration in 2.5.0 is English only: French and Spanish narration ship in 2.5.1, so a French or Spanish interface gets an unavailable message rather than a spoken briefing. No Android system-TTS or network fallback is used.
 - **English, French and Spanish** — locale-aware UI, guidance, and alerts, with Android English voice features, defaulting to the browser language
 - **°C / °F toggle**, graceful offline shell, and installable as an app (PWA)
 
@@ -76,7 +76,7 @@ The design is editorial rather than dashboard-like — a serif-led hero with a p
 - [Tailwind CSS 4](https://tailwindcss.com) with a hand-written design layer (Fraunces, Plus Jakarta Sans, DM Mono — self-hosted)
 - [Zod](https://zod.dev) for runtime validation of every API response
 - [wouter](https://github.com/molefrog/wouter) for routing and [Radix](https://www.radix-ui.com) primitives
-- Typed English/French/Spanish dictionaries (no i18n dependency); Android uses native Kokoro for English narration and native Parakeet for speech input. French/Spanish narration is explicitly unavailable in V2.
+- Typed English/French/Spanish dictionaries (no i18n dependency); Android uses native Kokoro for English narration and native Parakeet for speech input. French/Spanish narration is explicitly unavailable in 2.5.0 (deferred to 2.5.1).
 - pnpm workspaces; Vitest + Playwright for tests
 
 ## Architecture
@@ -91,13 +91,15 @@ All weather logic lives in [`artifacts/weather-app/src/lib/weather.ts`](artifact
 
 ## Privacy approach
 
-The behaviour below is the current tree, prepared as Daymark 2.2.0 (versionCode 4 / versionName 2.2.0): shipped 2.1.0 (on-device voice, coarse location, latitude-aware grid) together with the temperature-unit preference and the Android home-screen widget. The hardening notes are in [docs/release/version-2-privacy-hardening.md](docs/release/version-2-privacy-hardening.md).
+The behaviour below is the current tree, prepared as Daymark 2.5.0 (versionCode 5 / versionName 2.5.0; OD-1 raised the code from 4 as the next unused value, with Play-track history unverified on this host): shipped 2.1.0 (on-device voice, coarse location, latitude-aware grid) together with the temperature-unit preference and the Android home-screen widget. The hardening notes are in [docs/release/version-2-privacy-hardening.md](docs/release/version-2-privacy-hardening.md). The V2.5 speech and backup disclosures are reconciled in [docs/release/data-safety-v1-v2.md](docs/release/data-safety-v1-v2.md).
 
 - **Geolocation is never requested on load.** The app opens on a default location (London) and only touches the Geolocation API when you press *Use my location*
 - **Device coordinates are rounded to a latitude-aware grid on the device before leaving it**, with a 0.025° minimum latitude step; longitude widens only where needed to keep the represented area at least 3 km². Coordinates are sent only to Open-Meteo endpoints. The installed Android app also requests approximate location only (`ACCESS_COARSE_LOCATION`; `ACCESS_FINE_LOCATION` is not declared); the web/PWA and Android paths use the same policy.
 - **No user history is persisted by Daymark** — the language preference (`daymark.locale`) and the temperature-unit preference (`daymark.unit`, `C` or `F`) are stored in localStorage. The Android voice module stores a private `microphone-requested` boolean in SharedPreferences named `daymark.permissions` only to avoid repeatedly prompting for microphone permission after it has already been requested or denied. The web/PWA service worker caches app-shell files; app code separately caches the locality dataset in Cache Storage. The Android app loads its locality dataset from bundled assets. Daymark does not persist location history, search history, or transcripts. The web/PWA does not persist weather responses. On Android, while a home-screen widget is placed, the app keeps one on-device copy of the latest forecast it has already loaded (the place name and the values the widget draws, not coordinates) so the widget can show it offline. The widget does not request location and does not fetch weather itself.
 - **Public privacy policy** — a full policy is part of the app at `/privacy` (English), `/fr/privacy` (French) and `/es/privacy` (Spanish); the footer links to the version matching the interface language. It documents the actual data flows, local-storage behavior and third-party services described above
-- **No analytics or third-party trackers** — weather and location-search requests go to Open-Meteo. The web/PWA demo has no voice features. Android voice input is on-device via the bundled Parakeet model, and English narration is local Kokoro; French/Spanish narration is unavailable in V2 and never falls back to system TTS or a network voice. Daymark does not intentionally store audio, transcripts, or narration text. The model is a large download delivered by Google Play.
+- **No analytics or third-party trackers** — weather and location-search requests go to Open-Meteo. The web/PWA demo has no voice features. Android voice input is on-device via the bundled Parakeet model, and English narration is local Kokoro; French/Spanish narration is unavailable in 2.5.0 (deferred to 2.5.1) and never falls back to system TTS or a network voice. Daymark does not intentionally store audio, transcripts, or narration text. The model is a large download delivered by Google Play.
+- **Speech stays on the device** — microphone audio is captured only during an Ask Daymark session and recognised in-process; raw audio is not transmitted. The one speech-derived network request is the place name in a spoken question, sent as text to Open-Meteo geocoding, the same route as typed search. That is a source-and-test statement, not a packet capture of the shipped build.
+- **Android backup is opt-out by declaration** — the manifest sets `android:allowBackup="false"` for every supported version, `android:fullBackupContent` (`res/xml/backup_rules.xml`) excludes all data for API 29–30, and `android:dataExtractionRules` (`res/xml/data_extraction_rules.xml`) excludes both cloud backup and device-to-device transfer for API 31+, where `allowBackup="false"` alone does not stop D2D transfer. No Daymark preference, widget snapshot, or on-device model copy is backed up or migrated.
 - Fonts are self-hosted; no CDN font requests
 
 ## Weather data source
@@ -133,15 +135,15 @@ The Android build wraps the same web bundle in a Capacitor shell
 (`artifacts/weather-app/android`) with a native `DaymarkVoice` plugin: the
 bundled Kokoro model and `bm_fable` voice run fully on-device (streaming
 AudioTrack) for English narration. Android Ask Daymark uses the bundled
-Parakeet model on-device. French/Spanish narration is unavailable in V2; the
-browser demo has no voice path. The legacy TWA project is preserved at
-`android/` as the rollback point.
+Parakeet model on-device. French/Spanish narration is unavailable in 2.5.0 and
+ships in 2.5.1; the browser demo has no voice path. The legacy TWA project is
+preserved at `android/` as the rollback point.
 
 ```bash
 # One-time native prerequisites. Their outputs are gitignored, so a fresh clone
 # does not contain them: see android/kokoro-poc/README.md for the toolchain.
 #   Rust 1.98.1 with the aarch64-linux-android target, Android NDK 29.0.14206865
-android/kokoro-poc/scripts/fetch-kokoro-assets.sh    # Kokoro model + bm_fable voice
+android/kokoro-poc/scripts/fetch-kokoro-assets.sh    # Kokoro model + English voice (KOKORO_VOICES opts in more)
 ANDROID_NDK_HOME=$ANDROID_NDK_HOME \
   android/kokoro-poc/scripts/build-kokoro-android.sh  # libkokoro_jni.so (arm64-v8a)
 
@@ -154,8 +156,11 @@ JAVA_HOME=$(/usr/libexec/java_home -v 21) ./gradlew :app:assembleRelease :app:bu
 ```
 
 A signed release build additionally needs `artifacts/weather-app/android/keystore.properties`,
-which is gitignored and must never be committed. Without the two Kokoro steps the
-app still builds, but English narration is unavailable at runtime.
+which is gitignored and must never be committed. The two Kokoro steps are not
+optional: `:daymark-voice:verifyKokoroReleaseAssets` runs before any packaging
+task and fails the build when the model, the English voice or either native
+library is missing, absent them the app would crash at cold start
+(`System.loadLibrary("kokoro_jni")`) rather than merely lose narration.
 
 The Parakeet model is fetched at build time from a **Daymark-controlled,
 immutable release asset**, not from the upstream release: upstream replaced the
@@ -167,7 +172,7 @@ an approved mirror; an optional Hugging Face fallback is disabled by default
 and only runs with `PARAKEET_HF_FALLBACK=1` at a pinned revision. See
 [section 5.1 of the reproducible-build guide](docs/release/reproducible-build-guide.md#51-parakeet-model-retrieval-policy).
 
-Release: package `io.github.sami_gor.daymark` (prepared v2.2.0: versionCode 4 / versionName 2.2.0; shipped v2.1.0 was versionCode 3 / versionName 2.1.0; the earlier Play upload was versionCode 1 / 1.0.0). What's new since 2.1.0 is in [docs/release/changelog.md](docs/release/changelog.md). See [docs/architecture/capacitor-migration.md](docs/architecture/capacitor-migration.md) for the architecture, plugin API and lifecycle details, and [docs/release/play-console-checklist.md](docs/release/play-console-checklist.md) for the Play release chain.
+Release: package `io.github.sami_gor.daymark` (prepared v2.5.0: versionCode 5 / versionName 2.5.0; shipped v2.1.0 was versionCode 3 / versionName 2.1.0; the earlier Play upload was versionCode 1 / 1.0.0). What's new since 2.1.0 is in [docs/release/changelog.md](docs/release/changelog.md). See [docs/architecture/capacitor-migration.md](docs/architecture/capacitor-migration.md) for the architecture, plugin API and lifecycle details, and [docs/release/play-console-checklist.md](docs/release/play-console-checklist.md) for the Play release chain.
 
 ## Testing
 
@@ -248,7 +253,7 @@ See [DAYMARK-V25-V30-AUTHORITATIVE-BASELINE.md](DAYMARK-V25-V30-AUTHORITATIVE-BA
 - The regional comparison uses the UKV model and is hidden where that model is not valid
 - Severe-weather risks are forecast-derived Daymark estimates, **not** official warnings
 - The web/PWA is a limited weather demo: it has no Ask Daymark or Hear today controls and does not invoke browser speech-recognition or speech-synthesis APIs.
-- On Android, English narration uses the bundled offline Kokoro voice. French and Spanish narration is not available in V2 and is planned for a future version; the app shows an unavailable message and does not use Android system TTS or a network voice.
+- On Android, English narration uses the bundled offline Kokoro voice. French and Spanish narration is not available in 2.5.0 and is deferred to 2.5.1; in 2.5.0 the app shows an unavailable message and does not use Android system TTS or a network voice.
 - Android Ask Daymark uses the bundled Parakeet TDT 0.6B v3 int8 model through sherpa-onnx on supported Android 10+ versions (minSdk 29); the code path uses no platform recogniser or online fallback. This is source/test evidence, not a packet-level zero-egress guarantee.
 - The Android shell currently bundles the arm64-v8a Kokoro library only
 - Air-quality "nearby sensor" comparison is not yet wired to a sensor network; the regional forecast is shown

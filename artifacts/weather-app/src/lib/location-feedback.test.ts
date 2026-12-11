@@ -84,4 +84,13 @@ describe('localised location notices', () => {
     expect(app).not.toContain('enableHighAccuracy: true');
     expect(app).not.toContain('ACCESS_FINE_LOCATION');
   });
+
+  it('has an independent UI deadline when WebView geolocation never settles', async () => {
+    const fs = await import('node:fs');
+    const app = fs.readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+    expect(app).toContain('locationDeadline');
+    expect(app).toContain('setLocationFailure(\'timeout\')');
+    expect(app).toContain('clearLocationDeadline()');
+    expect(app).toContain('12500');
+  });
 });

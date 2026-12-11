@@ -5,22 +5,23 @@ import { isEnglish, isSupportedSpeechLocale, selectSpeechEngine } from './speech
 const android = { isNativePlatform: true, platform: 'android' };
 
 describe('selectSpeechEngine', () => {
-  it('routes all three production locales to local Kokoro', () => {
+  it('routes English to local Kokoro and defers French/Spanish to V2.5.1', () => {
+    // OD-3: V2.5.0 is English-only narration. The French/Spanish branch is the
+    // exact inverse of the V2.5.1 expectation, so flipping the shared flag
+    // cannot pass silently.
     expect(selectSpeechEngine({ ...android, lang: 'en-GB', nativeAvailable: true }))
       .toEqual({ engine: 'kokoro', reason: 'native-english' });
-    expect(selectSpeechEngine({ ...android, lang: 'fr-FR', nativeAvailable: true }))
-      .toEqual({ engine: 'kokoro', reason: 'native-french' });
-    expect(selectSpeechEngine({ ...android, lang: 'es-ES', nativeAvailable: true }))
-      .toEqual({ engine: 'kokoro', reason: 'native-spanish' });
-    expect(selectSpeechEngine({ ...android, lang: 'es-419', nativeAvailable: true }))
-      .toEqual({ engine: 'kokoro', reason: 'native-spanish' });
+    for (const lang of ['fr-FR', 'es-ES', 'es-419']) {
+      expect(selectSpeechEngine({ ...android, lang, nativeAvailable: true }))
+        .toEqual({ engine: 'unavailable', reason: 'french-spanish-unavailable' });
+    }
   });
 
   it('returns unavailable, never browser/system speech, when native Kokoro is unavailable', () => {
     expect(selectSpeechEngine({ ...android, lang: 'en-GB', nativeAvailable: false }))
       .toEqual({ engine: 'unavailable', reason: 'native-unavailable' });
     expect(selectSpeechEngine({ ...android, lang: 'fr-FR', nativeAvailable: false, nativeReason: 'voice-asset-invalid' }))
-      .toEqual({ engine: 'unavailable', reason: 'voice-asset-invalid' });
+      .toEqual({ engine: 'unavailable', reason: 'french-spanish-unavailable' });
   });
 
   it('rejects unsupported languages explicitly', () => {

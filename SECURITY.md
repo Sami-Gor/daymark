@@ -16,11 +16,12 @@ Out of scope: third-party services themselves (Open-Meteo, Google Play, device s
 
 ## Security posture
 
-The posture below describes the current tree, prepared as Daymark 2.2.0
-(versionCode 4 / versionName 2.2.0): shipped 2.1.0 together with the
+The posture below describes the current tree, prepared as Daymark 2.5.0
+(versionCode 5 / versionName 2.5.0): shipped 2.1.0 together with the
 temperature-unit preference and the Android home-screen widget. V1
 (versionCode 1) remains a separate installed build with the older location and
-speech path. See
+speech path, pending retirement (see
+[docs/release/play-console-checklist.md](docs/release/play-console-checklist.md)). See
 [docs/release/version-2-privacy-hardening.md](docs/release/version-2-privacy-hardening.md).
 
 ### Web app / PWA

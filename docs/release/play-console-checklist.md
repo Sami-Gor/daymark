@@ -169,8 +169,8 @@ updates have **not** been entered in Console.
       Packet capture is not a standalone gate; no universal zero-traffic claim
       is made.
 - [ ] **Local preferences — not a Data Safety collection.** `daymark.locale`,
-      `daymark.unit` (`C` or `F`) and Android `daymark.permissions`/`microphone-requested`
-      remain on-device.
+      `daymark.unit` (`C` or `F`), `daymark.widgetIntro` (`dismissed` or `added`) and Android
+      `daymark.permissions`/`microphone-requested` remain on-device.
 - [x] **Home-screen widget snapshot — not a new collected type.** While a widget
       is placed, Android stores one latest forecast on the device (place name,
       unit and display values, not coordinates). The widget does not transmit

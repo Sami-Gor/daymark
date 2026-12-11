@@ -15,7 +15,7 @@ import io.github.sami_gor.daymark.voice.BuildConfig;
  * Plain JVM coverage for {@link NarrationVoicePolicy}.
  *
  * <p>Both production and debug builds compile
- * {@code MULTILINGUAL_NARRATION = true}, so French and Spanish are production
+ * {@code MULTILINGUAL_NARRATION = false} for V2.5.0, so French and Spanish are
  * capabilities. The {@code false} branch models the English-only rollback
  * configuration and must stay fail-closed. These tests pin both without
  * loading the JNI library or an Android context.
@@ -94,10 +94,11 @@ public class NarrationVoicePolicyTest {
     }
 
     @Test
-    public void compiledBuildConfigEnablesMultilingualNarration() {
-        // The JVM test variant is the same resource configuration the APK is
-        // built from; a drift back to English-only would fail here.
-        assertTrue(BuildConfig.MULTILINGUAL_NARRATION);
+    public void compiledBuildConfigShipsEnglishOnlyNarration() {
+        // V2.5.0 is English-only by owner decision OD-3. The JVM test variant
+        // is the same resource configuration the APK is built from; a silent
+        // drift back to multilingual narration would fail here.
+        assertFalse(BuildConfig.MULTILINGUAL_NARRATION);
     }
 
     @Test

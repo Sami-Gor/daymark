@@ -21,7 +21,7 @@ coordinate precision and the Android speech path. Those changes are called out
 inline and are specified in full in
 `docs/release/version-2-privacy-hardening.md`. v1.0.0 statements remain accurate
 for that older installed build. Where the two differ, both are stated. This
-tree is prepared as 2.2.0 (versionCode 4 / versionName 2.2.0) and includes the
+tree is prepared as 2.5.0 (versionCode 5 / versionName 2.5.0) and includes the
 temperature-unit preference and the home-screen widget, which were not in the
 versionCode 3 Play artifact. What's new is in
 [changelog.md](changelog.md).
@@ -260,8 +260,77 @@ permissions. No clearly dead permission found; nothing removed.
 The app requests `ACCESS_COARSE_LOCATION` only and uses the approximate fix
 Android returns. The `INTERNET` permission remains, for the existing weather and
 WebView features rather than for the voice path. The exported-component set is
-unchanged; the candidate adds only package-visibility `<queries>` entries for
-`RecognitionService` and `TTS_SERVICE`.
+unchanged.
+
+### 4.1 Backup configuration (why two XML files, and which API range each covers)
+
+The manifest sets `android:allowBackup="false"` **and** declares both backup
+rule attributes:
+
+```xml
+<application
+    android:allowBackup="false"
+    android:dataExtractionRules="@xml/data_extraction_rules"
+    android:fullBackupContent="@xml/backup_rules" ... >
+```
+
+`allowBackup="false"` alone is not sufficient. Google's Auto Backup
+documentation states that on Android 12 (API 31) and higher, on devices from
+some manufacturers, `allowBackup="false"` disables cloud backup/restore but
+**does not disable device-to-device (D2D) transfer**. D2D is where a user's
+app data is copied to a new phone during setup, and it is a separate transport
+with its own rule section.
+
+Version split — the two attributes are not redundant, they cover disjoint API
+ranges:
+
+| Attribute | Read on | File | What it controls |
+|---|---|---|---|
+| `android:fullBackupContent` | API 23–30 (for Daymark: **29–30**, since `minSdkVersion = 29`) | `res/xml/backup_rules.xml` (`<full-backup-content>`) | Auto Backup to the cloud and full-system backup for that range |
+| `android:dataExtractionRules` | API 31+ (`targetSdkVersion = 36`) | `res/xml/data_extraction_rules.xml` (`<data-extraction-rules>`) | `<cloud-backup>` and `<device-transfer>` independently |
+
+Consequences that matter when editing:
+
+- On API 31+ the framework **ignores** `fullBackupContent`; on API 30 and lower
+  it ignores `dataExtractionRules`. Editing one file without the other silently
+  re-enables backup on the half of the fleet the other file serves.
+- Inside `data-extraction-rules`, each transport is enumerated. A transport with
+  no section is transferred **in full**, which is why `<cloud-backup>` and
+  `<device-transfer>` are both present and both exclude every domain.
+- Both files exclude all nine domains (`root`, `file`, `database`, `sharedpref`,
+  `external` and the four `device_*` variants). Excluding a subset would leave
+  the remaining domains backed up, because "no rule" means "back up".
+- `<cross-platform-transfer>` is deliberately **not** declared. That element is
+  an Android 16 QPR2 (API 36.1) addition; this app compiles and targets API 36.
+  Revisit only if `compileSdk`/`targetSdk` reaches 36.1.
+- `disableIfNoEncryptionCapabilities` is not set: with every domain excluded
+  there is no cloud-backup payload left to encrypt.
+
+What this protects: `daymark.locale`, `daymark.unit`,
+`daymark.permissions`/`microphone-requested` (SharedPreferences), the single
+widget forecast snapshot, and the roughly 93 MB Kokoro model/voice copies the
+narration engine materialises in `filesDir`. Consequence for policy text: the
+privacy policy must not promise that Android backup carries these values to a
+new device, and the Data safety form does not need a backup-related transfer
+description for them.
+
+Verification: `xmllint --noout` on all three XML files passes, and
+`python3 -c "import xml.etree.ElementTree; ..."` parses each into the expected
+root element (`manifest`, `full-backup-content`, `data-extraction-rules`). A
+Gradle/AAPT2 merge (`assembleRelease`) was **not** run in this pass — see
+"Unresolved" in the phase-1 privacy report.
+
+### 4.2 Package-visibility `<queries>` audit
+
+Phase-1 finding, evidenced by repository-wide grep:
+
+| Query | Evidence | Decision |
+|---|---|---|
+| `android.speech.RecognitionService` | No `SpeechRecognizer`, `createSpeechRecognizer` or `isRecognitionAvailable()` in any Java/Kotlin source; no Web Speech in the WebView; recognition is in-process sherpa-onnx | **Removed** (provably unused) |
+| `android.intent.action.TTS_SERVICE` | `SystemSpeechPlugin.java` still imports and constructs `android.speech.tts.TextToSpeech`, but `MainActivity` registers only `DaymarkVoicePlugin`, `ParakeetSpeechRecognitionPlugin` and `WidgetSyncPlugin` | **Retained** — the class is still compiled, so removing the query would be a latent trap if it is ever re-registered. Removal belongs with the class deletion in `daymark-voice` (not owned by the privacy/release-docs change) |
+
+Neither entry is a runtime permission or a Data safety declaration; both are
+package-visibility declarations only.
 
 ## 5. Location
 
@@ -334,8 +403,10 @@ VERIFIED/READY:
 - Model/voice load from `filesDir` copies of bundled assets; hashes match.
 - JNI returns error strings/nulls; Java falls back to whole-text synthesis if a
   segment plan does not match, then to the monolithic path if streaming cannot
-  start; French/Spanish use the system engine by design, while English
-  narration failures surface an error and never fall back to system TTS.
+  start. Narration is English-only in 2.5.0 (decision OD-3): French/Spanish
+  narration is not offered, and every narration failure surfaces an error
+  rather than falling back to system TTS, a network voice, or browser speech
+  synthesis. There is no system-TTS fallback path in the shipped build.
 - AudioTrack is created per narration and released in `finally`; Stop pauses and
   flushes immediately, clears the pending stream, resolves the pending call.
 - Pause stops narration; audio focus (`GAIN_TRANSIENT`) is requested per
@@ -571,11 +642,11 @@ responses by design.
 |---|---|
 | No location permission / unavailable / timeout | distinct friendly copy, retryable, no crash (denial/timeout edge-case tests are additional coverage) |
 | Network unavailable / API timeout / malformed response | validated response → retry UI, no infinite loading |
-| Kokoro init failure | English surfaces the narration error (no system fallback); fr/es keep their system-TTS path |
+| Kokoro init failure | narration error surfaced (no system fallback); fr/es narration is not offered in 2.5.0 |
 | Kokoro synth/playback failure | error state, listener notified, no crash |
 | Microphone denied / recognition unavailable | UI error; no crash (denial/unavailable edge-case tests are additional coverage) |
 | System TTS unavailable | speak rejection surfaces as a state reset; no crash |
-| Unsupported language | fr/es use system TTS; if unavailable the narration error is shown |
+| Unsupported language | fr/es are not offered in 2.5.0 (deferred to 2.5.1); the UI shows the unavailable message, never system TTS |
 | Low memory / process restart | cold start; engine re-initializes; in-memory briefing regenerated |
 
 ## 18. Physical-device test matrix
@@ -612,7 +683,7 @@ release risk makes one necessary.
 | 19 | Low-memory kill while backgrounded | ✓ | ✓ | ✓ | relaunch cold-starts cleanly |
 | 20 | Rotation while idle/narrating | ✓ | ✓ | ✓ | no audio glitch; layout intact |
 | 21 | TalkBack + 200% font | ✓ | ✓ | ✓ | controls announced; no clipping |
-| 22 | French/Spanish narration | ✓ | ✓ | ✓ | system TTS used; voice data present; clear error if absent |
+| 22 | French/Spanish narration | — | — | — | not offered in 2.5.0 (deferred to 2.5.1); unavailable message shown, no system TTS invoked |
 
 ### Brief physical-device validation — 14 September 2026
 
