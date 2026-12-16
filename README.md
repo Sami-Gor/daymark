@@ -1,3 +1,5 @@
+> **Archived:** This repository is archived and superseded by [Sami-Gor/daymark-cljs](https://github.com/Sami-Gor/daymark-cljs).
+
 # Daymark
 
 **Weather without the noise.**
